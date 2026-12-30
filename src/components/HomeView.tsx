@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { HOME_WEEKS, formatMinutes } from '../data/daybbData';
 import type { UserPreferences } from '../types/daybb';
+import { DaybbIcon } from './DaybbIcon';
 
 interface HomeViewProps {
   preferences: UserPreferences;
@@ -148,9 +149,7 @@ export function HomeView({
           onClick={onOpenProgress}
           className="flex h-9 shrink-0 items-center gap-1 rounded-full bg-white px-3 shadow-[0_3px_12px_rgba(190,95,138,0.1)] transition-transform active:scale-95"
         >
-          <span className="text-[14px] leading-none" aria-hidden="true">
-            🔥
-          </span>
+          <DaybbIcon name="flame" size={16} />
           <span className="text-[13px] font-bold text-[#D56E25] tabular-nums whitespace-nowrap">
             {week.streakDays} dias
           </span>
@@ -519,9 +518,7 @@ export function HomeView({
               Sequência &amp; Metas
             </h2>
             <div className="mt-1 flex items-center gap-2">
-              <span className="text-[22px] leading-none" aria-hidden="true">
-                🔥
-              </span>
+              <DaybbIcon name="flame" size={23} />
               <span className="text-[20px] font-extrabold tracking-[-0.02em] text-[#241724] tabular-nums">
                 {week.streakDays} dias seguidos
               </span>

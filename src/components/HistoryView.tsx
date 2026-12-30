@@ -8,6 +8,7 @@ import {
   formatMinutes,
 } from '../data/daybbData';
 import type { HistoryPeriod, UserPreferences } from '../types/daybb';
+import { DaybbIcon } from './DaybbIcon';
 
 interface HistoryViewProps {
   preferences: UserPreferences;
@@ -512,8 +513,8 @@ export function HistoryView({ preferences, onOpenProfile }: HistoryViewProps) {
             <div className="mt-3 flex flex-col gap-2.5">
               {featuredAchievements.map((ach) => (
                 <div key={ach.id} className="flex items-start gap-2.5">
-                  <span className="mt-0.5 text-[18px] leading-none" aria-hidden="true">
-                    {ach.emoji}
+                  <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-[9px] bg-[#FFF4F8]">
+                    <DaybbIcon emoji={ach.emoji} size={17} />
                   </span>
                   <div className="min-w-0">
                     <p className="text-[13.5px] font-bold leading-tight text-[#241724]">

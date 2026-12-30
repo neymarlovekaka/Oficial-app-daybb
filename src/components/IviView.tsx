@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Send, Sparkles, Timer, Wind } from 'lucide-react';
 import { MOOD_RESPONSES } from '../data/daybbData';
 import type { MoodId, UserPreferences } from '../types/daybb';
+import { DaybbIcon } from './DaybbIcon';
 
 interface IviViewProps {
   preferences: UserPreferences;
@@ -149,9 +150,7 @@ export function IviView({
                     : 'bg-[#F8F4F7] hover:bg-[#F3ECF1]'
                 }`}
               >
-                <span className="text-[20px] leading-none" aria-hidden="true">
-                  {m.emoji}
-                </span>
+                <DaybbIcon emoji={m.emoji} size={23} />
                 <span
                   className={`text-[11.5px] font-bold ${
                     active ? 'text-[#C85382]' : 'text-[#5C4E5C]'

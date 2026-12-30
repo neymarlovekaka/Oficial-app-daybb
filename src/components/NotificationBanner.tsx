@@ -1,4 +1,5 @@
 import { Check, Clock, X } from 'lucide-react';
+import { DaybbIcon } from './DaybbIcon';
 
 export interface ActiveBannerNotification {
   id: string;
@@ -26,7 +27,7 @@ export function NotificationBanner({
   if (!notification) return null;
 
   return (
-    <div className="pointer-events-none fixed left-1/2 top-3 z-[60] w-full max-w-[412px] -translate-x-1/2 px-3">
+    <div className="pointer-events-none absolute inset-x-0 top-3 z-[60] px-3">
       <div
         role="alert"
         className="daybb-pop pointer-events-auto rounded-[22px] border border-[#F6CADB] bg-white/95 p-3.5 shadow-[0_14px_38px_rgba(190,95,138,0.24)] backdrop-blur-md"
@@ -40,9 +41,9 @@ export function NotificationBanner({
             />
             <span
               aria-hidden="true"
-              className="absolute -bottom-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full bg-white text-[12px] shadow-sm"
+              className="absolute -bottom-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full bg-white shadow-sm ring-1 ring-[#F6D5E3]"
             >
-              {notification.emoji}
+              <DaybbIcon emoji={notification.emoji} size={12.5} />
             </span>
           </div>
 

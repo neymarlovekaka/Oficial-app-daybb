@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { BottomNav } from './components/BottomNav';
 import { FocusTimerModal } from './components/FocusTimerModal';
 import { HistoryView } from './components/HistoryView';
@@ -57,6 +57,11 @@ export default function App() {
   const [pushSyncState, setPushSyncState] = useState<PushSyncResult['code'] | 'idle' | 'syncing'>('idle');
   const [pushFeedback, setPushFeedback] = useState<string | null>(null);
   const [serverReminders, setServerReminders] = useState<ServerReminder[]>([]);
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+
+  const scrollToTop = useCallback((behavior: ScrollBehavior = 'smooth') => {
+    scrollContainerRef.current?.scrollTo({ top: 0, behavior });
+  }, []);
 
   useEffect(() => {
     try {
@@ -232,7 +237,7 @@ export default function App() {
     }));
     setTabDirection('next');
     setActiveTab('inicio');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    scrollToTop('auto');
   };
 
   const handleTabSelect = (tab: AppTab) => {
@@ -241,7 +246,7 @@ export default function App() {
     const nextIdx = TAB_ORDER.indexOf(tab);
     setTabDirection(nextIdx >= prevIdx ? 'next' : 'prev');
     setActiveTab(tab);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    scrollToTop('smooth');
   };
 
   const handleCompleteFocusSession = (durationMinutes: number, label: string) => {
@@ -536,7 +541,7 @@ export default function App() {
 
   const handleReplayOnboarding = () => {
     setPreferences((prev) => ({ ...prev, onboardingComplete: false }));
-    window.scrollTo({ top: 0 });
+    scrollToTop('auto');
   };
 
   const handleResetAllData = () => {
@@ -544,78 +549,90 @@ export default function App() {
   };
 
   return (
-    <div className="flex min-h-dvh w-full justify-center bg-[radial-gradient(circle_at_top,#FDEAF4_0%,#F6E6F0_55%,#F1DFEA_100%)]">
-      <main className="daybb-shell relative min-h-dvh w-full max-w-[430px] overflow-x-clip shadow-[0_18px_60px_rgba(190,95,138,0.14)]">
+    <div className="fixed inset-0 flex w-full justify-center overflow-hidden bg-[radial-gradient(circle_at_top,#FDEAF4_0%,#F6E6F0_55%,#F1DFEA_100%)]">
+      <main className="daybb-shell relative flex h-full w-full max-w-[430px] flex-col overflow-hidden shadow-[0_18px_60px_rgba(190,95,138,0.14)]">
         {!preferences.onboardingComplete ? (
-          <div key="onboarding-root" className="daybb-enter">
-            <OnboardingFlow
-              initialPriorities={preferences.priorities}
-              initialPhoneEstimate={preferences.dailyPhoneEstimate}
-              onComplete={handleCompleteOnboarding}
-            />
+          <div
+            ref={scrollContainerRef}
+            className="daybb-scroll daybb-no-scrollbar min-h-0 flex-1 overflow-y-auto overflow-x-hidden"
+          >
+            <div key="onboarding-root" className="daybb-enter">
+              <OnboardingFlow
+                initialPriorities={preferences.priorities}
+                initialPhoneEstimate={preferences.dailyPhoneEstimate}
+                onComplete={handleCompleteOnboarding}
+              />
+            </div>
           </div>
         ) : (
-          <div key="app-root" className="daybb-enter">
+          <>
             <div
-              key={activeTab}
-              className={tabDirection === 'next' ? 'daybb-slide-next' : 'daybb-slide-prev'}
+              ref={scrollContainerRef}
+              className="daybb-scroll daybb-no-scrollbar min-h-0 flex-1 overflow-y-auto overflow-x-hidden"
             >
-              {activeTab === 'inicio' && (
-                <HomeView
-                  preferences={preferences}
-                  onStartFocus={() => setFocusOpen(true)}
-                  onOpenProfile={() => setProfileOpen(true)}
-                  onToggleSleepMode={handleToggleSleepMode}
-                  onOpenRest={() => handleTabSelect('descanso')}
-                  onOpenProgress={() => handleTabSelect('progresso')}
-                />
-              )}
+              <div key="app-root" className="daybb-enter">
+                <div
+                  key={activeTab}
+                  className={tabDirection === 'next' ? 'daybb-slide-next' : 'daybb-slide-prev'}
+                >
+                {activeTab === 'inicio' && (
+                  <HomeView
+                    preferences={preferences}
+                    onStartFocus={() => setFocusOpen(true)}
+                    onOpenProfile={() => setProfileOpen(true)}
+                    onToggleSleepMode={handleToggleSleepMode}
+                    onOpenRest={() => handleTabSelect('descanso')}
+                    onOpenProgress={() => handleTabSelect('progresso')}
+                  />
+                )}
 
-              {activeTab === 'historico' && (
-                <HistoryView
-                  preferences={preferences}
-                  onOpenProfile={() => setProfileOpen(true)}
-                />
-              )}
+                {activeTab === 'historico' && (
+                  <HistoryView
+                    preferences={preferences}
+                    onOpenProfile={() => setProfileOpen(true)}
+                  />
+                )}
 
-              {activeTab === 'ivi' && (
-                <IviView
-                  preferences={preferences}
-                  onSelectMood={handleSelectMood}
-                  onAddGratitudeNote={handleAddGratitudeNote}
-                  onStartFocus={() => setFocusOpen(true)}
-                  onOpenProfile={() => setProfileOpen(true)}
-                  onReplayOnboarding={handleReplayOnboarding}
-                />
-              )}
+                {activeTab === 'ivi' && (
+                  <IviView
+                    preferences={preferences}
+                    onSelectMood={handleSelectMood}
+                    onAddGratitudeNote={handleAddGratitudeNote}
+                    onStartFocus={() => setFocusOpen(true)}
+                    onOpenProfile={() => setProfileOpen(true)}
+                    onReplayOnboarding={handleReplayOnboarding}
+                  />
+                )}
 
-              {activeTab === 'descanso' && (
-                <RestView
-                  preferences={preferences}
-                  onToggleSleepMode={handleToggleSleepMode}
-                  onUpdateSchedule={handleUpdateSchedule}
-                  onToggleWindDown={handleToggleWindDown}
-                  onAddWindDown={handleAddWindDown}
-                  onRemoveWindDown={handleRemoveWindDown}
-                  onOpenProfile={() => setProfileOpen(true)}
-                />
-              )}
+                {activeTab === 'descanso' && (
+                  <RestView
+                    preferences={preferences}
+                    onToggleSleepMode={handleToggleSleepMode}
+                    onUpdateSchedule={handleUpdateSchedule}
+                    onToggleWindDown={handleToggleWindDown}
+                    onAddWindDown={handleAddWindDown}
+                    onRemoveWindDown={handleRemoveWindDown}
+                    onOpenProfile={() => setProfileOpen(true)}
+                  />
+                )}
 
-              {activeTab === 'progresso' && (
-                <ProgressView
-                  preferences={preferences}
-                  onUpdateGoal={handleUpdateGoal}
-                  onToggleRoutineTask={handleToggleRoutineTask}
-                  onUpdateTaskReminder={handleUpdateTaskReminder}
-                  onToggleTaskReminderEnabled={handleToggleTaskReminderEnabled}
-                  onAddRoutineTask={handleAddRoutineTask}
-                  onRemoveRoutineTask={handleRemoveRoutineTask}
-                  onResetRoutineDay={handleResetRoutineDay}
-                  onStartFocus={() => setFocusOpen(true)}
-                  onTestTaskNotification={(task) => void handleTestTaskNotification(task)}
-                  onOpenProfile={() => setProfileOpen(true)}
-                />
-              )}
+                {activeTab === 'progresso' && (
+                  <ProgressView
+                    preferences={preferences}
+                    onUpdateGoal={handleUpdateGoal}
+                    onToggleRoutineTask={handleToggleRoutineTask}
+                    onUpdateTaskReminder={handleUpdateTaskReminder}
+                    onToggleTaskReminderEnabled={handleToggleTaskReminderEnabled}
+                    onAddRoutineTask={handleAddRoutineTask}
+                    onRemoveRoutineTask={handleRemoveRoutineTask}
+                    onResetRoutineDay={handleResetRoutineDay}
+                    onStartFocus={() => setFocusOpen(true)}
+                    onTestTaskNotification={(task) => void handleTestTaskNotification(task)}
+                    onOpenProfile={() => setProfileOpen(true)}
+                  />
+                )}
+                </div>
+              </div>
             </div>
 
             <NotificationBanner
@@ -654,7 +671,7 @@ export default function App() {
               onReplayOnboarding={handleReplayOnboarding}
               onResetAllData={handleResetAllData}
             />
-          </div>
+          </>
         )}
       </main>
     </div>

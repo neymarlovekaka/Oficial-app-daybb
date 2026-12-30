@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Bell, Check, ChevronLeft, Moon, Sparkles } from 'lucide-react';
 import { PHONE_TIME_OPTIONS, PRIORITY_OPTIONS } from '../data/daybbData';
+import { DaybbIcon } from './DaybbIcon';
 
 interface OnboardingFlowProps {
   initialPriorities: string[];
@@ -104,8 +105,9 @@ export function OnboardingFlow({
             <div className="flex flex-col items-center">
               {/* Speech Bubble */}
               <div className="relative mb-3 rounded-[22px] bg-white px-7 py-3.5 shadow-[0_8px_24px_rgba(190,95,138,0.12)]">
-                <p className="text-[16px] font-semibold tracking-tight text-[#241724]">
-                  Oi! Sou a Ivi! <span aria-hidden="true">🐰</span>
+                <p className="flex items-center gap-1.5 text-[16px] font-semibold tracking-tight text-[#241724]">
+                  <span>Oi! Sou a Ivi!</span>
+                  <DaybbIcon name="bunny" size={20} />
                 </p>
                 <span
                   aria-hidden="true"
@@ -176,9 +178,7 @@ export function OnboardingFlow({
                       }`}
                     >
                       <div className="flex items-center gap-3.5">
-                        <span className="text-[22px] leading-none" aria-hidden="true">
-                          {opt.emoji}
-                        </span>
+                        <DaybbIcon emoji={opt.emoji} size={22} />
                         <span className="text-[16px] font-semibold text-[#241724]">
                           {opt.label}
                         </span>
@@ -234,9 +234,7 @@ export function OnboardingFlow({
                       }`}
                     >
                       <div className="flex items-center gap-3.5">
-                        <span className="text-[21px] leading-none" aria-hidden="true">
-                          📱
-                        </span>
+                        <DaybbIcon name="phone" size={21} />
                         <span className="text-[16px] font-semibold text-[#241724] tabular-nums">
                           {opt.label}
                         </span>
@@ -339,8 +337,8 @@ export function OnboardingFlow({
 
                 <div className="mt-3.5 flex flex-col gap-3">
                   <div className="flex items-start gap-2.5 text-[14px] leading-[1.4] text-[#241724]">
-                    <span className="mt-0.5 text-[17px] leading-none" aria-hidden="true">
-                      🌸
+                    <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#FFF0F6]">
+                      <DaybbIcon name="flower" size={16} />
                     </span>
                     <p>
                       <strong className="font-bold">Dia 1:</strong> Menos impulsos de abrir redes
@@ -348,8 +346,8 @@ export function OnboardingFlow({
                     </p>
                   </div>
                   <div className="flex items-start gap-2.5 text-[14px] leading-[1.4] text-[#241724]">
-                    <span className="mt-0.5 text-[17px] leading-none" aria-hidden="true">
-                      🎯
+                    <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#FFF0F6]">
+                      <DaybbIcon name="target" size={16} />
                     </span>
                     <p>
                       <strong className="font-bold">Dia 3:</strong> Mais foco e presença nas suas
@@ -357,8 +355,8 @@ export function OnboardingFlow({
                     </p>
                   </div>
                   <div className="flex items-start gap-2.5 text-[14px] leading-[1.4] text-[#241724]">
-                    <span className="mt-0.5 text-[17px] leading-none" aria-hidden="true">
-                      💛
+                    <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#FFF8E1]">
+                      <DaybbIcon name="heart" size={16} />
                     </span>
                     <p>
                       <strong className="font-bold">Dia 7:</strong> Menos cansaço mental e tempo de
@@ -370,8 +368,10 @@ export function OnboardingFlow({
                 {/* Inner testimonial box matching IMG_0183 */}
                 <div className="mt-4 rounded-[14px] border border-[#EFE7EC] bg-[#FFFCFE] p-3.5">
                   <p className="text-[12.5px] leading-[1.5] text-[#423542]">
-                    <span className="mr-1 tracking-[-1px]" aria-label="5 estrelas">
-                      ⭐⭐⭐⭐⭐
+                    <span className="mr-1.5 inline-flex items-center gap-0.5 align-middle" aria-label="5 estrelas">
+                      {Array.from({ length: 5 }).map((_, i) => (
+                        <DaybbIcon key={i} name="star" size={13} />
+                      ))}
                     </span>
                     “A Ivi me ajudou a cortar 2h por dia de scrolling sem parecer uma obrigação
                     chata. Recomendo muito!” — Mariana, 24 anos

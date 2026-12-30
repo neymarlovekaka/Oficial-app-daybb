@@ -3,6 +3,7 @@ import { Minus, Plus } from 'lucide-react';
 import { ACHIEVEMENTS, DEFAULT_PREFERENCES, PRIORITY_OPTIONS, formatMinutes } from '../data/daybbData';
 import type { RoutineTask, UserPreferences } from '../types/daybb';
 import { RoutinePath } from './RoutinePath';
+import { DaybbIcon } from './DaybbIcon';
 
 interface ProgressViewProps {
   preferences: UserPreferences;
@@ -113,9 +114,7 @@ export function ProgressView({
           <section className="daybb-card flex items-center justify-between gap-3 rounded-[24px] p-5">
             <div className="flex flex-1 flex-col gap-1">
               <div className="flex items-center gap-2">
-                <span className="text-[24px] leading-none" aria-hidden="true">
-                  🔥
-                </span>
+                <DaybbIcon name="flame" size={25} />
                 <span className="text-[24px] font-extrabold tracking-[-0.02em] text-[#241724] tabular-nums">
                   3 dias
                 </span>
@@ -193,7 +192,7 @@ export function ProgressView({
                   key={opt.id}
                   className="flex items-center gap-1.5 rounded-[14px] bg-[#FFF1F6] px-3 py-2 text-[13px] font-semibold text-[#5A3044]"
                 >
-                  <span aria-hidden="true">{opt.emoji}</span>
+                  <DaybbIcon emoji={opt.emoji} size={16} />
                   <span>{opt.label}</span>
                 </div>
               ))}
@@ -219,8 +218,8 @@ export function ProgressView({
                       : 'bg-[#F7F4F6] opacity-60'
                   }`}
                 >
-                  <span className="text-[24px] leading-none" aria-hidden="true">
-                    {ach.unlocked ? ach.emoji : '🔒'}
+                  <span className="flex h-10 w-10 items-center justify-center rounded-[12px] bg-white shadow-[0_2px_8px_rgba(190,95,138,0.08)]">
+                    <DaybbIcon emoji={ach.unlocked ? ach.emoji : undefined} name={ach.unlocked ? undefined : 'lock'} size={22} />
                   </span>
                   <p className="mt-1 text-[13.5px] font-extrabold leading-tight text-[#241724]">
                     {ach.title}

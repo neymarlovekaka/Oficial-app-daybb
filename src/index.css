@@ -20,18 +20,28 @@
 }
 
 @layer base {
+  html, body, #root {
+    height: 100%;
+    overflow: hidden;
+  }
+
   html, body {
     font-family: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
     background-color: #F7E8F1;
     color: #241724;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
-    overscroll-behavior-y: none;
+    overscroll-behavior: none;
   }
 
   button, a {
     -webkit-tap-highlight-color: transparent;
   }
+}
+
+.daybb-scroll {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
 }
 
 .daybb-shell {
@@ -85,12 +95,12 @@
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: none;
   }
 }
 
 .daybb-enter {
-  animation: daybb-fade-in 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: daybb-fade-in 320ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 @keyframes daybb-slide-next {
@@ -100,7 +110,7 @@
   }
   to {
     opacity: 1;
-    transform: translateX(0) scale(1);
+    transform: none;
   }
 }
 
@@ -111,16 +121,16 @@
   }
   to {
     opacity: 1;
-    transform: translateX(0) scale(1);
+    transform: none;
   }
 }
 
 .daybb-slide-next {
-  animation: daybb-slide-next 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: daybb-slide-next 340ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 .daybb-slide-prev {
-  animation: daybb-slide-prev 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: daybb-slide-prev 340ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 @keyframes daybb-soft-switch {
@@ -130,12 +140,12 @@
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: none;
   }
 }
 
 .daybb-soft-switch {
-  animation: daybb-soft-switch 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: daybb-soft-switch 260ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 @keyframes daybb-bar-grow {
@@ -174,12 +184,12 @@
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: none;
   }
 }
 
 .daybb-stagger > * {
-  animation: daybb-stagger-in 380ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: daybb-stagger-in 380ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 .daybb-stagger > *:nth-child(1) { animation-delay: 0ms; }
 .daybb-stagger > *:nth-child(2) { animation-delay: 35ms; }
@@ -209,22 +219,33 @@
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: none;
   }
 }
 
 .daybb-pop {
-  animation: daybb-pop 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: daybb-pop 300ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 @keyframes daybb-ivi-hop {
-  0% { transform: scale(1); }
-  45% { transform: scale(1.09) translateY(-3px); }
-  100% { transform: scale(1); }
+  0% { transform: scale(1) translateY(0); }
+  40% { transform: scale(1.1) translateY(-4px); }
+  72% { transform: scale(0.97) translateY(1px); }
+  100% { transform: scale(1) translateY(0); }
 }
 
 .daybb-ivi-hop {
-  animation: daybb-ivi-hop 360ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: daybb-ivi-hop 420ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@keyframes daybb-nav-icon-pop {
+  0% { transform: scale(0.88) translateY(1px); }
+  52% { transform: scale(1.14) translateY(-2.5px); }
+  100% { transform: scale(1) translateY(-1px); }
+}
+
+.daybb-nav-icon-pop {
+  animation: daybb-nav-icon-pop 380ms cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
 }
 
 @keyframes daybb-node-ring {
@@ -276,6 +297,7 @@
   .daybb-stagger > *,
   .daybb-pop,
   .daybb-ivi-hop,
+  .daybb-nav-icon-pop,
   .daybb-node-ring,
   .daybb-star-pop {
     animation: none;

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Bell, Check, Plus, RotateCcw, Star, Timer, Trash2, X } from 'lucide-react';
 import type { RoutineTask } from '../types/daybb';
+import { DaybbIcon } from './DaybbIcon';
 
 interface RoutinePathProps {
   tasks: RoutineTask[];
@@ -199,8 +200,9 @@ function PhaseSection({
 
               {/* Floating +stars pop animation on completion */}
               {isCelebrating && (
-                <span className="daybb-star-pop pointer-events-none absolute -top-9 z-40 whitespace-nowrap rounded-full bg-[#FDB338] px-2.5 py-0.5 text-[11.5px] font-extrabold text-white shadow-sm">
-                  +{task.stars} ⭐
+                <span className="daybb-star-pop pointer-events-none absolute -top-9 z-40 inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-[#FDB338] px-2.5 py-0.5 text-[11.5px] font-extrabold text-white shadow-sm">
+                  <span>+{task.stars}</span>
+                  <Star size={11} fill="#FFFFFF" className="text-white" />
                 </span>
               )}
 
@@ -222,17 +224,17 @@ function PhaseSection({
                 {task.completed ? (
                   <Check size={28} strokeWidth={3.2} />
                 ) : (
-                  <span className={`text-[26px] leading-none ${isActive ? '' : 'opacity-80'}`}>
-                    {task.emoji}
+                  <span className={`flex items-center justify-center ${isActive ? '' : 'opacity-80'}`}>
+                    <DaybbIcon emoji={task.emoji} size={28} />
                   </span>
                 )}
 
                 {task.completed && (
                   <span
                     aria-hidden="true"
-                    className="absolute -right-0.5 -top-0.5 flex h-5 w-5 items-center justify-center rounded-full bg-[#FDB338] text-[10px] font-black text-white ring-2 ring-white"
+                    className="absolute -right-0.5 -top-0.5 flex h-5 w-5 items-center justify-center rounded-full bg-[#FDB338] ring-2 ring-white"
                   >
-                    ★
+                    <Star size={11} fill="#FFFFFF" className="text-white" />
                   </span>
                 )}
               </button>
@@ -445,8 +447,8 @@ export function RoutinePath({
 
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-3">
-                <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-[18px] bg-[#FEDFE7] text-[28px]">
-                  {selectedTask.emoji}
+                <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-[18px] bg-[#FEDFE7]">
+                  <DaybbIcon emoji={selectedTask.emoji} size={30} />
                 </span>
                 <div>
                   <h3 className="text-[18px] font-extrabold leading-tight text-[#241724]">
@@ -620,13 +622,14 @@ export function RoutinePath({
                       key={em}
                       type="button"
                       onClick={() => setNewEmoji(em)}
-                      className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-[13px] text-[20px] transition-all ${
+                      aria-label="Selecionar ícone"
+                      className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-[13px] transition-all ${
                         newEmoji === em
                           ? 'bg-[#FEDFE7] ring-2 ring-[#D05C89]'
                           : 'bg-white'
                       }`}
                     >
-                      {em}
+                      <DaybbIcon emoji={em} size={22} />
                     </button>
                   ))}
                 </div>
