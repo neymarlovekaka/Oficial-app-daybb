@@ -3,6 +3,7 @@ import {
   Bell,
   BellOff,
   CheckCircle2,
+  LogOut,
   Pause,
   Play,
   RefreshCw,
@@ -39,6 +40,9 @@ interface ProfileModalProps {
   onResyncPush: () => Promise<void>;
   onReplayOnboarding: () => void;
   onResetAllData: () => void;
+  userEmail?: string | null;
+  userName?: string | null;
+  onSignOut?: () => Promise<void> | void;
 }
 
 export function ProfileModal({
@@ -56,6 +60,9 @@ export function ProfileModal({
   onResyncPush,
   onReplayOnboarding,
   onResetAllData,
+  userEmail,
+  userName,
+  onSignOut,
 }: ProfileModalProps) {
   const [perm, setPerm] = useState<NotificationPermission | 'unsupported'>(
     getNotificationPermission
@@ -399,6 +406,30 @@ export function ProfileModal({
               <p className="text-[12px] text-[#7C6F7C]">Ver novamente as 6 telas iniciais</p>
             </div>
           </button>
+
+          {userEmail && (
+            <div className="daybb-card-soft flex items-center justify-between gap-3 rounded-[18px] px-4 py-3">
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-[14px] font-bold text-[#241724]">
+                  {userName || 'Sua conta'}
+                </p>
+                <p className="truncate text-[12px] text-[#7C6F7C]">{userEmail}</p>
+              </div>
+              {onSignOut && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    void onSignOut();
+                  }}
+                  className="flex h-9 shrink-0 items-center gap-1.5 rounded-[12px] bg-[#FFF0F5] px-3 text-[12.5px] font-bold text-[#B94A76] transition-colors hover:bg-[#FEE3EE] active:scale-95"
+                >
+                  <LogOut size={14} />
+                  <span>Sair</span>
+                </button>
+              )}
+            </div>
+          )}
 
           <button
             type="button"

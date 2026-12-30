@@ -1,4 +1,6 @@
+import type { User } from '@supabase/supabase-js';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { AuthView, type AuthMode } from './components/AuthView';
 import { BottomNav } from './components/BottomNav';
 import { FocusTimerModal } from './components/FocusTimerModal';
 import { HistoryView } from './components/HistoryView';
@@ -13,6 +15,11 @@ import { ProfileModal } from './components/ProfileModal';
 import { ProgressView } from './components/ProgressView';
 import { RestView } from './components/RestView';
 import { DEFAULT_PREFERENCES } from './data/daybbData';
+import {
+  getDisplayNameFromUser,
+  shouldShowOnboardingForUser,
+  supabase,
+} from './lib/supabase';
 import type { AppTab, MoodId, RoutineTask, UserPreferences } from './types/daybb';
 import {
   playGentleChime,
@@ -31,23 +38,50 @@ import {
   type ServerReminder,
 } from './utils/pushClient';
 
-const STORAGE_KEY = 'daybb_preferences_v1';
+const STORAGE_PREFIX = 'daybb_preferences_v1';
+const HAS_ACCOUNT_KEY = 'daybb_has_account_v1';
 
-function loadPreferences(): UserPreferences {
+function getStorageKey(userId?: string | null): string {
+  return userId ? `${STORAGE_PREFIX}_${userId}` : STORAGE_PREFIX;
+}
+
+function readStoredPreferences(userId?: string | null): Partial<UserPreferences> | null {
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return DEFAULT_PREFERENCES;
-    const parsed = JSON.parse(raw) as Partial<UserPreferences>;
-    return { ...DEFAULT_PREFERENCES, ...parsed };
+    const raw = window.localStorage.getItem(getStorageKey(userId));
+    if (!raw) return null;
+    return JSON.parse(raw) as Partial<UserPreferences>;
   } catch {
-    return DEFAULT_PREFERENCES;
+    return null;
+  }
+}
+
+function loadPreferencesForUser(user: User): UserPreferences {
+  const stored = readStoredPreferences(user.id);
+  const showOnboarding = shouldShowOnboardingForUser(user, stored?.onboardingComplete);
+  return {
+    ...DEFAULT_PREFERENCES,
+    ...(stored ?? {}),
+    onboardingComplete: !showOnboarding,
+    userName: getDisplayNameFromUser(user),
+  };
+}
+
+function getInitialAuthMode(): AuthMode {
+  try {
+    return window.localStorage.getItem(HAS_ACCOUNT_KEY) === '1' ? 'login' : 'signup';
+  } catch {
+    return 'signup';
   }
 }
 
 const TAB_ORDER: AppTab[] = ['inicio', 'historico', 'ivi', 'descanso', 'progresso'];
 
 export default function App() {
-  const [preferences, setPreferences] = useState<UserPreferences>(loadPreferences);
+  const [authUser, setAuthUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState<boolean>(() => !supabase);
+  const [preferredAuthMode, setPreferredAuthMode] = useState<AuthMode>(getInitialAuthMode);
+
+  const [preferences, setPreferences] = useState<UserPreferences>(DEFAULT_PREFERENCES);
   const [activeTab, setActiveTab] = useState<AppTab>('inicio');
   const [tabDirection, setTabDirection] = useState<'next' | 'prev'>('next');
   const [focusOpen, setFocusOpen] = useState(false);
@@ -63,13 +97,59 @@ export default function App() {
     scrollContainerRef.current?.scrollTo({ top: 0, behavior });
   }, []);
 
+  // Listen to Supabase Auth session & apply per-user onboarding state
   useEffect(() => {
+    if (!supabase) {
+      setAuthReady(true);
+      return;
+    }
+
+    let active = true;
+
+    const applySessionUser = (user: User | null) => {
+      if (!active) return;
+      setAuthUser(user);
+      if (user) {
+        try {
+          window.localStorage.setItem(HAS_ACCOUNT_KEY, '1');
+        } catch {
+          // Ignore storage quota errors
+        }
+        setPreferences(loadPreferencesForUser(user));
+        setActiveTab('inicio');
+      } else {
+        setPreferences(DEFAULT_PREFERENCES);
+        setProfileOpen(false);
+        setFocusOpen(false);
+      }
+      setAuthReady(true);
+    };
+
+    void supabase.auth.getSession().then(({ data }) => {
+      applySessionUser(data.session?.user ?? null);
+    });
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      applySessionUser(session?.user ?? null);
+    });
+
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
+  }, []);
+
+  // Persist preferences strictly scoped to the authenticated user
+  useEffect(() => {
+    if (!authUser) return;
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(preferences));
+      window.localStorage.setItem(getStorageKey(authUser.id), JSON.stringify(preferences));
     } catch {
       // Ignore storage quota errors
     }
-  }, [preferences]);
+  }, [preferences, authUser]);
 
   const showForegroundPushBanner = useCallback(
     (payload: ActiveBannerNotification) => {
@@ -83,7 +163,7 @@ export default function App() {
 
   const performServerSync = useCallback(
     async (opts?: { forceResubscribe?: boolean }) => {
-      if (!preferences.onboardingComplete || !preferences.notificationsEnabled) {
+      if (!authUser || !preferences.onboardingComplete || !preferences.notificationsEnabled) {
         setPushSyncState('idle');
         setPushFeedback(null);
         return;
@@ -113,6 +193,7 @@ export default function App() {
       }
     },
     [
+      authUser,
       preferences.onboardingComplete,
       preferences.notificationsEnabled,
       preferences.routineTasks,
@@ -235,6 +316,15 @@ export default function App() {
       ...data,
       onboardingComplete: true,
     }));
+    if (supabase && authUser) {
+      void supabase.auth.updateUser({
+        data: {
+          onboarding_complete: true,
+          priorities: data.priorities,
+          daily_phone_estimate: data.dailyPhoneEstimate,
+        },
+      });
+    }
     setTabDirection('next');
     setActiveTab('inicio');
     scrollToTop('auto');
@@ -545,13 +635,54 @@ export default function App() {
   };
 
   const handleResetAllData = () => {
-    setPreferences({ ...DEFAULT_PREFERENCES, onboardingComplete: true });
+    setPreferences({
+      ...DEFAULT_PREFERENCES,
+      onboardingComplete: true,
+      userName: getDisplayNameFromUser(authUser),
+    });
+  };
+
+  const handleSignOut = async () => {
+    if (supabase) {
+      await supabase.auth.signOut();
+    }
+    setAuthUser(null);
+    setPreferredAuthMode('login');
+    setPreferences(DEFAULT_PREFERENCES);
+    setActiveNotification(null);
+    scrollToTop('auto');
   };
 
   return (
     <div className="fixed inset-0 flex w-full justify-center overflow-hidden bg-[radial-gradient(circle_at_top,#FDEAF4_0%,#F6E6F0_55%,#F1DFEA_100%)]">
       <main className="daybb-shell relative flex h-full w-full max-w-[430px] flex-col overflow-hidden shadow-[0_18px_60px_rgba(190,95,138,0.14)]">
-        {!preferences.onboardingComplete ? (
+        {!authReady ? (
+          <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6">
+            <img
+              src="/assets/ivi/ivi_avatar_clean.png"
+              alt="Ivi"
+              className="daybb-float h-20 w-20 rounded-full bg-white p-1 shadow-[0_10px_28px_rgba(208,92,137,0.22)]"
+            />
+            <p className="text-[14px] font-semibold text-[#8C7080]">Preparando seu espaço...</p>
+          </div>
+        ) : !authUser ? (
+          <div
+            ref={scrollContainerRef}
+            className="daybb-scroll daybb-no-scrollbar min-h-0 flex-1 overflow-y-auto overflow-x-hidden"
+          >
+            <AuthView
+              initialMode={preferredAuthMode}
+              onSignupSuccessPendingEmail={() => {
+                try {
+                  window.localStorage.setItem(HAS_ACCOUNT_KEY, '1');
+                } catch {
+                  // Ignore
+                }
+                setPreferredAuthMode('login');
+              }}
+            />
+          </div>
+        ) : !preferences.onboardingComplete ? (
           <div
             ref={scrollContainerRef}
             className="daybb-scroll daybb-no-scrollbar min-h-0 flex-1 overflow-y-auto overflow-x-hidden"
@@ -670,6 +801,9 @@ export default function App() {
               onResyncPush={() => performServerSync({ forceResubscribe: false })}
               onReplayOnboarding={handleReplayOnboarding}
               onResetAllData={handleResetAllData}
+              userEmail={authUser?.email ?? null}
+              userName={preferences.userName}
+              onSignOut={handleSignOut}
             />
           </>
         )}
