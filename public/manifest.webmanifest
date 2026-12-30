@@ -1,0 +1,33 @@
+{
+  "id": "/",
+  "name": "DAYBB — Menos tempo de tela, mais vida",
+  "short_name": "DAYBB",
+  "description": "Aplicativo de produtividade, rotina e bem-estar digital com a mascote Ivi.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "lang": "pt-BR",
+  "theme_color": "#FEEEF8",
+  "background_color": "#FEEEF8",
+  "icons": [
+    {
+      "src": "/pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
