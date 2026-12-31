@@ -117,7 +117,7 @@ export function AuthView({
   const ensureConfigured = (): boolean => {
     if (!isSupabaseConfigured || !supabase) {
       setErrorMsg(
-        'Conecte seu Supabase definindo VITE_SUPABASE_URL e VITE_SUPABASE_ANON_KEY nas variáveis de ambiente para ativar login e cadastro reais.'
+        'Conecte seu Supabase definindo vite_supabase_url e vite_supabase_anon_key nas variáveis de ambiente para ativar login e cadastro reais.'
       );
       return false;
     }
@@ -255,20 +255,20 @@ export function AuthView({
   };
 
   return (
-    <div className="flex min-h-full w-full flex-col justify-between bg-[linear-gradient(180deg,#FDF0F6_0%,#FFF7FB_42%,#FDEEF5_100%)] px-6 pb-8 pt-7">
+    <div className="flex min-h-full w-full flex-col bg-[linear-gradient(180deg,#FDF0F6_0%,#FFF7FB_42%,#FDEEF5_100%)] px-6 pb-8 pt-[max(24px,env(safe-area-inset-top))]">
       <div
         key={mode}
         className={`${
           direction === 'next' ? 'daybb-slide-next' : 'daybb-slide-prev'
-        } flex w-full flex-1 flex-col items-center justify-center`}
+        } my-auto flex w-full flex-col items-center justify-start`}
       >
         {/* Mascot sitting above soft pastel cloud matching reference screenshots */}
         <div className="relative flex flex-col items-center">
-          <div className="relative flex h-[176px] w-[190px] items-center justify-center">
+          <div className="relative flex h-[156px] w-[184px] items-center justify-center">
             <svg
               aria-hidden="true"
               viewBox="0 0 220 76"
-              className="pointer-events-none absolute -bottom-1 h-[66px] w-[184px] drop-shadow-[0_10px_22px_rgba(208,92,137,0.14)]"
+              className="pointer-events-none absolute -bottom-1 h-[62px] w-[176px] drop-shadow-[0_10px_22px_rgba(208,92,137,0.14)]"
             >
               <path
                 d="M36 62C18 62 10 49 17 37C23 27 36 25 46 30C52 15 72 10 87 19C98 6 125 6 136 20C152 11 174 18 178 33C192 29 208 38 206 51C204 60 194 64 182 64H36Z"
@@ -286,7 +286,7 @@ export function AuthView({
             <img
               src={isSignup ? '/assets/ivi/ivi_hearts_happy.png' : '/assets/ivi/ivi_wave_sit.png'}
               alt="Mascote Ivi"
-              className="daybb-float relative z-10 h-[162px] w-auto object-contain"
+              className="daybb-float relative z-10 h-[144px] w-auto object-contain"
             />
           </div>
 
