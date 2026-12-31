@@ -17,7 +17,7 @@ interface HabitSheetModalProps {
   onDelete?: (id: string) => void;
 }
 
-const ICON_CHOICES = ['💧', '📖', '🧘', '🌿', '🎯', '☀️', '🍵', '🌙', '🌸', '✨'];
+const ICON_CHOICES = ['💧', '🥗', '📖', '🧘', '🌿', '🎯', '☀️', '🍵', '🌙', '🌸', '✨'];
 
 const FREQ_OPTIONS: { id: HabitFrequency; label: string }[] = [
   { id: 'diario', label: 'Diário' },

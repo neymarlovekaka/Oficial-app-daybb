@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Check, Clock, Pencil, Plus, Timer, Trash2 } from 'lucide-react';
+import { Check, Clock, Pencil, Plus, Timer, Trash2, Trophy } from 'lucide-react';
 import { formatMinutes } from '../data/daybbData';
 import type {
   HabitFrequency,
@@ -10,6 +10,7 @@ import type {
 } from '../types/daybb';
 import {
   formatHeaderDatePt,
+  formatPointsPt,
   getDaySnapshot,
   getGlobalStreak,
   getHabitStreak,
@@ -19,9 +20,12 @@ import {
   getSuggestedRoutineTasksForPriority,
   getTodayKey,
   getTodayTimeline,
+  getUserScoreBreakdown,
   isHabitScheduledOn,
 } from '../utils/routineStore';
 import { DaybbIcon } from './DaybbIcon';
+import { PWAInstallCard } from './PWAInstallCard';
+import { getUserAvatarSrc } from '../utils/profileUtils';
 
 interface HomeViewProps {
   preferences: UserPreferences;
@@ -30,6 +34,7 @@ interface HomeViewProps {
   onToggleSleepMode: () => void;
   onOpenRest: () => void;
   onOpenProgress: () => void;
+  onOpenRanking?: () => void;
   onOpenNewTask: () => void;
   onEditTask: (task: PlannerTask) => void;
   onToggleTask: (id: string) => void;
@@ -62,6 +67,7 @@ export function HomeView({
   onToggleSleepMode,
   onOpenRest,
   onOpenProgress,
+  onOpenRanking,
   onOpenNewTask,
   onEditTask,
   onToggleTask,
@@ -79,6 +85,7 @@ export function HomeView({
   const todayKey = getTodayKey();
   const snap = useMemo(() => getDaySnapshot(preferences, todayKey), [preferences, todayKey]);
   const streak = useMemo(() => getGlobalStreak(preferences, todayKey), [preferences, todayKey]);
+  const score = useMemo(() => getUserScoreBreakdown(preferences), [preferences]);
   const iviMsg = useMemo(() => getIviContextualMessage(preferences), [preferences]);
   const timeline = useMemo(() => getTodayTimeline(preferences, todayKey), [preferences, todayKey]);
 
@@ -106,7 +113,7 @@ export function HomeView({
     () => getSuggestedRoutineTasksForPriority(preferences.priorities).slice(0, 2),
     [preferences.priorities]
   );
-  const habitSuggestions = useMemo(() => getHabitSuggestions().slice(0, 3), []);
+  const habitSuggestions = useMemo(() => getHabitSuggestions().slice(0, 5), []);
 
   const ringRadius = 25;
   const ringCircumference = 2 * Math.PI * ringRadius;
@@ -136,8 +143,8 @@ export function HomeView({
           className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-white p-[2px] shadow-[0_3px_10px_rgba(190,95,138,0.16)] transition-transform active:scale-95"
         >
           <img
-            src="/assets/ivi/ivi_avatar_clean.png"
-            alt="Ivi"
+            src={getUserAvatarSrc(preferences.avatarUrl)}
+            alt={preferences.userName || 'Perfil'}
             className="h-full w-full rounded-full object-cover"
           />
         </button>
@@ -153,15 +160,26 @@ export function HomeView({
 
         <button
           type="button"
-          onClick={onOpenProgress}
-          className="flex h-9 shrink-0 items-center gap-1 rounded-full bg-white px-2.5 shadow-[0_3px_12px_rgba(190,95,138,0.1)] transition-transform active:scale-95"
+          onClick={onOpenRanking ?? onOpenProgress}
+          aria-label={`Ver ranking (${formatPointsPt(score.totalPoints)} pontos)`}
+          className="flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-white px-2.5 shadow-[0_3px_12px_rgba(190,95,138,0.1)] transition-transform active:scale-95"
         >
-          <DaybbIcon name="flame" size={15} />
-          <span className="text-[12.5px] font-bold text-[#D56E25] tabular-nums">
-            {streak}
+          <Trophy size={14} strokeWidth={2.3} className="text-[#D49100]" />
+          <span className="text-[12px] font-extrabold text-[#241724] tabular-nums">
+            {score.totalPoints >= 1000
+              ? `${(score.totalPoints / 1000).toFixed(1).replace('.0', '')}k`
+              : score.totalPoints}
           </span>
+          {streak > 0 && (
+            <span className="inline-flex items-center gap-0.5 border-l border-[#EFE8ED] pl-1.5 text-[11.5px] font-bold text-[#D56E25] tabular-nums">
+              <DaybbIcon name="flame" size={12} />
+              {streak}
+            </span>
+          )}
         </button>
       </header>
+
+      <PWAInstallCard variant="banner" />
 
       {/* Hero: Ivi + Progress Ring + 2 Primary Actions (replaces 3 separate top cards) */}
       <section className="daybb-card rounded-[24px] p-4">

@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Check, History, Minus, Pause, Play, Plus, RotateCcw, X } from 'lucide-react';
 import type { FocusSession, PlannerTask } from '../types/daybb';
+import { SCORE_RULES } from '../utils/routineStore';
 
 interface FocusTimerModalProps {
   open: boolean;
@@ -27,15 +28,23 @@ export function FocusTimerModal({
   const [secondsLeft, setSecondsLeft] = useState(25 * 60);
   const [running, setRunning] = useState(false);
   const [completed, setCompleted] = useState(false);
+  const [loggedMinutes, setLoggedMinutes] = useState(0);
   const [label, setLabel] = useState('Foco gentil');
   const [linkedTaskId, setLinkedTaskId] = useState<string | undefined>(undefined);
   const [showHistory, setShowHistory] = useState(false);
+  const [elapsedRealSeconds, setElapsedRealSeconds] = useState(0);
+  const runStartAtRef = useRef<number | null>(null);
+  const accumulatedSecondsRef = useRef(0);
 
   useEffect(() => {
     if (!open) return;
     setCompleted(false);
     setRunning(false);
     setShowHistory(false);
+    setLoggedMinutes(0);
+    setElapsedRealSeconds(0);
+    runStartAtRef.current = null;
+    accumulatedSecondsRef.current = 0;
     setSecondsLeft(selectedMinutes * 60);
     setLinkedTaskId(initialTaskId);
     setLabel(initialLabel ?? 'Foco gentil');
@@ -43,23 +52,50 @@ export function FocusTimerModal({
 
   useEffect(() => {
     if (!open || running || completed) return;
+    if (accumulatedSecondsRef.current > 0) return;
     setSecondsLeft(selectedMinutes * 60);
+    setElapsedRealSeconds(0);
   }, [selectedMinutes, open, running, completed]);
 
   useEffect(() => {
     if (!open || !running) return;
+    if (runStartAtRef.current === null) {
+      runStartAtRef.current = Date.now();
+    }
+    const totalSecs = Math.max(60, selectedMinutes * 60);
     const id = window.setInterval(() => {
-      setSecondsLeft((prev) => Math.max(0, prev - 1));
-    }, 1000);
+      const startedAt = runStartAtRef.current ?? Date.now();
+      const currentRunSecs = Math.max(0, Math.floor((Date.now() - startedAt) / 1000));
+      const realElapsed = Math.min(totalSecs, accumulatedSecondsRef.current + currentRunSecs);
+      setElapsedRealSeconds(realElapsed);
+      setSecondsLeft(Math.max(0, totalSecs - realElapsed));
+    }, 500);
     return () => window.clearInterval(id);
-  }, [open, running]);
+  }, [open, running, selectedMinutes]);
 
   useEffect(() => {
     if (!open || !running || secondsLeft > 0 || completed) return;
+    const realMins = Math.max(
+      SCORE_RULES.minFocusSessionMinutes,
+      Math.min(selectedMinutes, Math.floor(elapsedRealSeconds / 60) || selectedMinutes)
+    );
     setRunning(false);
     setCompleted(true);
-    onCompleteSession(selectedMinutes, label.trim() || 'Foco gentil', linkedTaskId);
-  }, [open, running, secondsLeft, completed, selectedMinutes, label, linkedTaskId, onCompleteSession]);
+    setLoggedMinutes(realMins);
+    runStartAtRef.current = null;
+    accumulatedSecondsRef.current = 0;
+    onCompleteSession(realMins, label.trim() || 'Foco gentil', linkedTaskId);
+  }, [
+    open,
+    running,
+    secondsLeft,
+    completed,
+    selectedMinutes,
+    elapsedRealSeconds,
+    label,
+    linkedTaskId,
+    onCompleteSession,
+  ]);
 
   if (!open) return null;
 
@@ -68,6 +104,8 @@ export function FocusTimerModal({
   const r = 86;
   const c = 2 * Math.PI * r;
   const offset = c * (1 - progress);
+  const realElapsedMinutes = Math.floor(elapsedRealSeconds / 60);
+  const canCompleteManually = realElapsedMinutes >= SCORE_RULES.minFocusSessionMinutes;
 
   const mm = String(Math.floor(secondsLeft / 60)).padStart(2, '0');
   const ss = String(secondsLeft % 60).padStart(2, '0');
@@ -141,7 +179,7 @@ export function FocusTimerModal({
                 <button
                   key={m}
                   type="button"
-                  disabled={running}
+                  disabled={running || elapsedRealSeconds > 0}
                   onClick={() => setSelectedMinutes(m)}
                   className={`rounded-full px-3 py-1.5 text-[12.5px] font-bold tabular-nums transition-all ${
                     selectedMinutes === m
@@ -155,7 +193,7 @@ export function FocusTimerModal({
               <div className="flex items-center gap-1 rounded-full bg-white px-1.5 py-1">
                 <button
                   type="button"
-                  disabled={running || selectedMinutes <= 5}
+                  disabled={running || elapsedRealSeconds > 0 || selectedMinutes <= 5}
                   onClick={() => setSelectedMinutes((m) => Math.max(5, m - 5))}
                   aria-label="Diminuir duração"
                   className="flex h-6 w-6 items-center justify-center rounded-full text-[#C85382] hover:bg-[#FFF0F6] disabled:opacity-40"
@@ -167,7 +205,7 @@ export function FocusTimerModal({
                 </span>
                 <button
                   type="button"
-                  disabled={running || selectedMinutes >= 120}
+                  disabled={running || elapsedRealSeconds > 0 || selectedMinutes >= 120}
                   onClick={() => setSelectedMinutes((m) => Math.min(120, m + 5))}
                   aria-label="Aumentar duração"
                   className="flex h-6 w-6 items-center justify-center rounded-full text-[#C85382] hover:bg-[#FFF0F6] disabled:opacity-40"
@@ -256,6 +294,9 @@ export function FocusTimerModal({
                 type="button"
                 onClick={() => {
                   setRunning(false);
+                  runStartAtRef.current = null;
+                  accumulatedSecondsRef.current = 0;
+                  setElapsedRealSeconds(0);
                   setSecondsLeft(selectedMinutes * 60);
                 }}
                 aria-label="Reiniciar timer"
@@ -266,26 +307,56 @@ export function FocusTimerModal({
 
               <button
                 type="button"
-                onClick={() => setRunning((r) => !r)}
+                onClick={() => {
+                  if (running) {
+                    const startedAt = runStartAtRef.current ?? Date.now();
+                    accumulatedSecondsRef.current += Math.max(
+                      0,
+                      Math.floor((Date.now() - startedAt) / 1000)
+                    );
+                    runStartAtRef.current = null;
+                    setElapsedRealSeconds(Math.min(totalSeconds, accumulatedSecondsRef.current));
+                    setRunning(false);
+                  } else {
+                    runStartAtRef.current = Date.now();
+                    setRunning(true);
+                  }
+                }}
                 className="daybb-cta flex h-[52px] flex-1 items-center justify-center gap-2 rounded-[16px] text-[16px] font-bold text-white"
               >
                 {running ? <Pause size={18} strokeWidth={2.5} /> : <Play size={18} fill="white" />}
-                <span>{running ? 'Pausar' : 'Começar'}</span>
+                <span>{running ? 'Pausar' : elapsedRealSeconds > 0 ? 'Continuar' : 'Começar'}</span>
               </button>
 
               <button
                 type="button"
+                disabled={!canCompleteManually}
                 onClick={() => {
+                  if (!canCompleteManually) return;
+                  const finalMins = Math.min(selectedMinutes, realElapsedMinutes);
                   setRunning(false);
+                  runStartAtRef.current = null;
+                  accumulatedSecondsRef.current = 0;
+                  setLoggedMinutes(finalMins);
                   setCompleted(true);
-                  onCompleteSession(selectedMinutes, label.trim() || 'Foco gentil', linkedTaskId);
+                  onCompleteSession(finalMins, label.trim() || 'Foco gentil', linkedTaskId);
                 }}
-                aria-label="Concluir sessão agora"
-                className="flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-[16px] bg-[#E3F7EB] text-[#2EAE6D] active:scale-95"
+                title={
+                  canCompleteManually
+                    ? `Concluir e registrar ${realElapsedMinutes} min`
+                    : `Aguarde pelo menos ${SCORE_RULES.minFocusSessionMinutes} min reais de foco`
+                }
+                aria-label="Concluir sessão com tempo real"
+                className="flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-[16px] bg-[#E3F7EB] text-[#2EAE6D] active:scale-95 disabled:cursor-not-allowed disabled:opacity-40"
               >
                 <Check size={22} strokeWidth={2.6} />
               </button>
             </div>
+            {!canCompleteManually && (
+              <p className="mt-2 text-center text-[11px] font-medium text-[#7C6F7C]">
+                O registro manual libera após {SCORE_RULES.minFocusSessionMinutes} min reais de foco.
+              </p>
+            )}
           </>
         ) : (
           <div className="mt-4 flex w-full flex-col items-center">
@@ -295,7 +366,7 @@ export function FocusTimerModal({
               className="h-[180px] w-auto object-contain"
             />
             <p className="mt-3 text-center text-[15px] font-semibold text-[#C85382]">
-              +{selectedMinutes} min registrados na sua evolução!
+              +{loggedMinutes} min registrados na sua evolução!
             </p>
             {linkedTaskId && (
               <p className="mt-1 text-center text-[12.5px] font-medium text-[#6E5F6E]">

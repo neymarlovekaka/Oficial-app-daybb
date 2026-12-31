@@ -359,15 +359,17 @@ export function getGlobalStreak(prefs: UserPreferences, todayKey = getTodayKey()
 export function getBestStreak(prefs: UserPreferences): number {
   const keys = new Set<string>();
   const today = getTodayKey();
+  const addValidPastOrToday = (k?: string | null) => {
+    if (k && /^\d{4}-\d{2}-\d{2}$/.test(k) && k <= today) {
+      keys.add(k);
+    }
+  };
   keys.add(today);
-  (prefs.tasks ?? []).forEach((t) => t.completed && keys.add(t.date));
-  (prefs.habits ?? []).forEach((h) => h.completedDates.forEach((d) => keys.add(d)));
-  (prefs.focusSessions ?? []).forEach((s) => {
-    const k = inferSessionDateKey(s);
-    if (k) keys.add(k);
-  });
-  Object.keys(prefs.sleepLog ?? {}).forEach((k) => keys.add(k));
-  Object.keys(prefs.routineHistory ?? {}).forEach((k) => keys.add(k));
+  (prefs.tasks ?? []).forEach((t) => t.completed && addValidPastOrToday(t.date));
+  (prefs.habits ?? []).forEach((h) => h.completedDates.forEach((d) => addValidPastOrToday(d)));
+  (prefs.focusSessions ?? []).forEach((s) => addValidPastOrToday(inferSessionDateKey(s)));
+  Object.keys(prefs.sleepLog ?? {}).forEach((k) => addValidPastOrToday(k));
+  Object.keys(prefs.routineHistory ?? {}).forEach((k) => addValidPastOrToday(k));
 
   const sorted = Array.from(keys).sort();
   let best = 0;
@@ -784,6 +786,14 @@ export function getSuggestedRoutineTasksForPriority(priorities: string[]): {
       time: '09:00',
     });
   }
+  if (priorities.includes('nutrition')) {
+    list.push({
+      title: 'Se alimentar bem',
+      description: 'Faça uma refeição equilibrada e com calma.',
+      priority: 'media',
+      time: '12:30',
+    });
+  }
   if (priorities.includes('sleep')) {
     list.push({
       title: 'Preparar ambiente para dormir',
@@ -817,6 +827,7 @@ export function getHabitSuggestions(): {
 }[] {
   return [
     { title: 'Beber 2L de água', emoji: '💧', frequency: 'diario', scheduledTime: '09:00' },
+    { title: 'Se alimentar bem', emoji: '🥗', frequency: 'diario', scheduledTime: '12:30' },
     { title: 'Ler 15 minutos', emoji: '📖', frequency: 'diario', scheduledTime: '20:30' },
     { title: 'Caminhada ou alongamento', emoji: '🌿', frequency: 'dias-uteis', scheduledTime: '18:00' },
     { title: 'Respirar sem telas', emoji: '🧘', frequency: 'diario', scheduledTime: '15:00' },
@@ -853,3 +864,206 @@ export function getFocusMinutesBetween(prefs: UserPreferences, dateKeys: string[
     return k && keySet.has(k) ? acc + s.durationMinutes : acc;
   }, 0);
 }
+
+export const RANKING_TARGET_POINTS = 100_000;
+export const RANKING_PRIZE_BRL = 'R$ 10.000';
+
+// Economia equilibrada + anti-trapaça:
+// Teto máximo diário = 125 + 100 + 60 + 180 + 50 + 40 = 555 pts/dia
+// => Mínimo matemático de 181 dias (~6 meses) de uso consistente para bater 100.000 pts.
+export const SCORE_RULES = {
+  taskPoints: 25,
+  maxTasksPerDay: 5,
+  habitPoints: 20,
+  maxHabitsPerDay: 5,
+  starPoints: 3,
+  maxStarsPerDay: 20,
+  focusPointsPerMinute: 2,
+  minFocusSessionMinutes: 5,
+  maxFocusMinutesPerDay: 90,
+  sleepPoints: 50,
+  streakDayPoints: 40,
+  dailyMaxPoints: 555,
+  minDaysFor100k: 181,
+} as const;
+
+export interface ScoreBreakdown {
+  totalPoints: number;
+  todayPoints: number;
+  dailyMaxPoints: number;
+  tasksCompleted: number;
+  countedTasks: number;
+  tasksPoints: number;
+  habitsCompleted: number;
+  countedHabits: number;
+  habitsPoints: number;
+  routineStars: number;
+  countedStars: number;
+  trailPoints: number;
+  focusMinutes: number;
+  countedFocusMinutes: number;
+  focusPoints: number;
+  sleepNights: number;
+  sleepPoints: number;
+  bestStreak: number;
+  streakPoints: number;
+  currentStreak: number;
+  progressTo100kPct: number;
+}
+
+function isValidPastOrTodayKey(key: string | null | undefined, todayKey: string): key is string {
+  return Boolean(key && /^\d{4}-\d{2}-\d{2}$/.test(key) && key <= todayKey);
+}
+
+export function getUserScoreBreakdown(prefs: UserPreferences): ScoreBreakdown {
+  const todayKey = getTodayKey();
+
+  // 1) Tarefas concluídas (ignora datas futuras, teto de 5/dia)
+  const tasksByDate = new Map<string, number>();
+  let tasksCompleted = 0;
+  for (const t of prefs.tasks ?? []) {
+    if (!t.completed) continue;
+    tasksCompleted += 1;
+    if (!isValidPastOrTodayKey(t.date, todayKey)) continue;
+    tasksByDate.set(t.date, (tasksByDate.get(t.date) ?? 0) + 1);
+  }
+  let countedTasks = 0;
+  tasksByDate.forEach((count) => {
+    countedTasks += Math.min(SCORE_RULES.maxTasksPerDay, count);
+  });
+  const todayTasksCounted = Math.min(SCORE_RULES.maxTasksPerDay, tasksByDate.get(todayKey) ?? 0);
+
+  // 2) Hábitos concluídos (ignora duplicados por hábito/dia e datas futuras, teto de 5/dia)
+  const habitsByDate = new Map<string, Set<string>>();
+  let habitsCompleted = 0;
+  for (const h of prefs.habits ?? []) {
+    for (const d of h.completedDates ?? []) {
+      habitsCompleted += 1;
+      if (!isValidPastOrTodayKey(d, todayKey)) continue;
+      let set = habitsByDate.get(d);
+      if (!set) {
+        set = new Set<string>();
+        habitsByDate.set(d, set);
+      }
+      set.add(h.id);
+    }
+  }
+  let countedHabits = 0;
+  habitsByDate.forEach((set) => {
+    countedHabits += Math.min(SCORE_RULES.maxHabitsPerDay, set.size);
+  });
+  const todayHabitsCounted = Math.min(
+    SCORE_RULES.maxHabitsPerDay,
+    habitsByDate.get(todayKey)?.size ?? 0
+  );
+
+  // 3) Trilha (estrelas travadas ao teto diário de 20 estrelas por dia com trilha concluída)
+  const routineStars = Math.max(0, Math.floor(prefs.routineStars ?? 0));
+  const routineActiveDates = new Set<string>();
+  Object.entries(prefs.routineHistory ?? {}).forEach(([dateKey, hist]) => {
+    if (isValidPastOrTodayKey(dateKey, todayKey) && hist && hist.routineCompleted > 0) {
+      routineActiveDates.add(dateKey);
+    }
+  });
+  const todayRoutineCompletedStars = (prefs.routineTasks ?? [])
+    .filter((t) => t.completed)
+    .reduce((acc, t) => acc + Math.max(0, t.stars ?? 0), 0);
+  if (todayRoutineCompletedStars > 0) {
+    routineActiveDates.add(todayKey);
+  }
+  const maxStarsByDays = routineActiveDates.size * SCORE_RULES.maxStarsPerDay;
+  const countedStars = Math.min(routineStars, maxStarsByDays);
+  const todayStarsCounted = Math.min(SCORE_RULES.maxStarsPerDay, todayRoutineCompletedStars);
+
+  // 4) Foco (sessões com pelo menos 5 min reais, teto de 90 min/dia, ignora datas futuras)
+  const focusByDate = new Map<string, number>();
+  let focusMinutes = 0;
+  for (const s of prefs.focusSessions ?? []) {
+    const mins = Math.max(0, Math.floor(s.durationMinutes || 0));
+    focusMinutes += mins;
+    if (mins < SCORE_RULES.minFocusSessionMinutes) continue;
+    const dateKey = inferSessionDateKey(s);
+    if (!isValidPastOrTodayKey(dateKey, todayKey)) continue;
+    const clampedSession = Math.min(SCORE_RULES.maxFocusMinutesPerDay, mins);
+    focusByDate.set(dateKey, (focusByDate.get(dateKey) ?? 0) + clampedSession);
+  }
+  let countedFocusMinutes = 0;
+  focusByDate.forEach((mins) => {
+    countedFocusMinutes += Math.min(SCORE_RULES.maxFocusMinutesPerDay, mins);
+  });
+  const todayFocusCounted = Math.min(
+    SCORE_RULES.maxFocusMinutesPerDay,
+    focusByDate.get(todayKey) ?? 0
+  );
+
+  // 5) Noites de sono (1 por data válida <= hoje)
+  const validSleepDates = Object.keys(prefs.sleepLog ?? {}).filter((k) =>
+    isValidPastOrTodayKey(k, todayKey)
+  );
+  const sleepNights = validSleepDates.length;
+  const todaySleepCounted = validSleepDates.includes(todayKey) ? 1 : 0;
+
+  // 6) Sequência (dias consecutivos reais <= hoje)
+  const bestStreak = getBestStreak(prefs);
+  const currentStreak = getGlobalStreak(prefs, todayKey);
+  const todayHasStreak =
+    todayTasksCounted > 0 ||
+    todayHabitsCounted > 0 ||
+    todayStarsCounted > 0 ||
+    todayFocusCounted > 0 ||
+    todaySleepCounted > 0;
+
+  const tasksPoints = countedTasks * SCORE_RULES.taskPoints;
+  const habitsPoints = countedHabits * SCORE_RULES.habitPoints;
+  const trailPoints = countedStars * SCORE_RULES.starPoints;
+  const focusPoints = countedFocusMinutes * SCORE_RULES.focusPointsPerMinute;
+  const sleepPoints = sleepNights * SCORE_RULES.sleepPoints;
+  const streakPoints = bestStreak * SCORE_RULES.streakDayPoints;
+
+  const totalPoints =
+    tasksPoints + habitsPoints + trailPoints + focusPoints + sleepPoints + streakPoints;
+
+  const todayPoints = Math.min(
+    SCORE_RULES.dailyMaxPoints,
+    todayTasksCounted * SCORE_RULES.taskPoints +
+      todayHabitsCounted * SCORE_RULES.habitPoints +
+      todayStarsCounted * SCORE_RULES.starPoints +
+      todayFocusCounted * SCORE_RULES.focusPointsPerMinute +
+      todaySleepCounted * SCORE_RULES.sleepPoints +
+      (todayHasStreak ? SCORE_RULES.streakDayPoints : 0)
+  );
+
+  const progressTo100kPct = Math.min(
+    100,
+    Math.round((totalPoints / RANKING_TARGET_POINTS) * 10000) / 100
+  );
+
+  return {
+    totalPoints,
+    todayPoints,
+    dailyMaxPoints: SCORE_RULES.dailyMaxPoints,
+    tasksCompleted,
+    countedTasks,
+    tasksPoints,
+    habitsCompleted,
+    countedHabits,
+    habitsPoints,
+    routineStars,
+    countedStars,
+    trailPoints,
+    focusMinutes,
+    countedFocusMinutes,
+    focusPoints,
+    sleepNights,
+    sleepPoints,
+    bestStreak,
+    streakPoints,
+    currentStreak,
+    progressTo100kPct,
+  };
+}
+
+export function formatPointsPt(points: number): string {
+  return Math.max(0, Math.round(points)).toLocaleString('pt-BR');
+}
+

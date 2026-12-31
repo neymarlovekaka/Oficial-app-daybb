@@ -146,4 +146,8 @@ export interface UserPreferences {
   tomorrowPrep?: TomorrowPrepItem[];
   moodHistory?: MoodHistoryEntry[];
   routineHistory?: Record<string, DailyRoutineSnapshot>;
+  // Editable user profile fields
+  username?: string;
+  bio?: string;
+  avatarUrl?: string;
 }

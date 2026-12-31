@@ -12,11 +12,13 @@ import {
   type ActiveBannerNotification,
 } from './components/NotificationBanner';
 import { OnboardingFlow } from './components/OnboardingFlow';
-import { ProfileModal } from './components/ProfileModal';
-import { ProgressView } from './components/ProgressView';
+import { ProfileModal, type ProfileUpdatePayload } from './components/ProfileModal';
+import { ProgressView, type ProgressSubTab } from './components/ProgressView';
+import { PWAInstallPromptModal } from './components/PWAInstallPromptModal';
 import { RestView } from './components/RestView';
 import { TaskSheetModal } from './components/TaskSheetModal';
 import { DEFAULT_PREFERENCES } from './data/daybbData';
+import { syncUserRankingScore } from './lib/ranking';
 import {
   getDisplayNameFromUser,
   shouldShowOnboardingForUser,
@@ -34,7 +36,9 @@ import type {
   UserPreferences,
 } from './types/daybb';
 import {
+  SCORE_RULES,
   getTodayKey,
+  getUserScoreBreakdown,
   syncRoutineHistoryEntry,
   updateMoodHistory,
 } from './utils/routineStore';
@@ -114,11 +118,17 @@ function loadPreferencesForUser(user: User): UserPreferences {
 
   if (storedV2) {
     const showOnboarding = shouldShowOnboardingForUser(user, storedV2.onboardingComplete);
+    const metaUsername =
+      typeof user.user_metadata?.username === 'string' ? user.user_metadata.username : undefined;
+    const metaBio =
+      typeof user.user_metadata?.bio === 'string' ? user.user_metadata.bio : undefined;
     return {
       ...DEFAULT_PREFERENCES,
       ...storedV2,
       onboardingComplete: !showOnboarding,
-      userName: getDisplayNameFromUser(user),
+      userName: storedV2.userName?.trim() || getDisplayNameFromUser(user),
+      username: storedV2.username ?? metaUsername,
+      bio: storedV2.bio ?? metaBio,
     };
   }
 
@@ -155,6 +165,7 @@ export default function App() {
 
   const [preferences, setPreferences] = useState<UserPreferences>(DEFAULT_PREFERENCES);
   const [activeTab, setActiveTab] = useState<AppTab>('inicio');
+  const [progressSubTab, setProgressSubTab] = useState<ProgressSubTab>('trilha');
   const [tabDirection, setTabDirection] = useState<'next' | 'prev'>('next');
   const [focusOpen, setFocusOpen] = useState(false);
   const [focusContext, setFocusContext] = useState<{ label?: string; taskId?: string }>({});
@@ -169,6 +180,7 @@ export default function App() {
   const [pushFeedback, setPushFeedback] = useState<string | null>(null);
   const [serverReminders, setServerReminders] = useState<ServerReminder[]>([]);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const lastAuthUserIdRef = useRef<string | null>(null);
 
   const scrollToTop = useCallback((behavior: ScrollBehavior = 'smooth') => {
     scrollContainerRef.current?.scrollTo({ top: 0, behavior });
@@ -185,15 +197,22 @@ export default function App() {
 
     const applySessionUser = (user: User | null) => {
       if (!active) return;
+      const nextId = user?.id ?? null;
+      const prevId = lastAuthUserIdRef.current;
+      lastAuthUserIdRef.current = nextId;
       setAuthUser(user);
+
       if (user) {
         try {
           window.localStorage.setItem(HAS_ACCOUNT_KEY, '1');
         } catch {
           // Ignore storage quota errors
         }
-        setPreferences(loadPreferencesForUser(user));
-        setActiveTab('inicio');
+        // Only reload preferences & reset tab when switching accounts (never on TOKEN_REFRESHED)
+        if (prevId !== nextId) {
+          setPreferences(loadPreferencesForUser(user));
+          setActiveTab('inicio');
+        }
       } else {
         setPreferences(DEFAULT_PREFERENCES);
         setProfileOpen(false);
@@ -227,6 +246,37 @@ export default function App() {
       // Ignore storage quota errors
     }
   }, [preferences, authUser]);
+
+  // Keep global ranking score & profile synced in Supabase (debounced) whenever user activity/profile changes
+  useEffect(() => {
+    if (!authUser) return;
+    const timer = window.setTimeout(() => {
+      const breakdown = getUserScoreBreakdown(preferences);
+      void syncUserRankingScore(
+        authUser,
+        {
+          displayName: preferences.userName || 'Participante',
+          username: preferences.username,
+          bio: preferences.bio,
+          avatarUrl: preferences.avatarUrl,
+        },
+        breakdown
+      );
+    }, 900);
+    return () => window.clearTimeout(timer);
+  }, [
+    authUser,
+    preferences.userName,
+    preferences.username,
+    preferences.bio,
+    preferences.avatarUrl,
+    preferences.tasks,
+    preferences.habits,
+    preferences.routineStars,
+    preferences.focusSessions,
+    preferences.sleepLog,
+    preferences.routineHistory,
+  ]);
 
   // Toggle dark mode automatically while Modo Sono is active (only inside main app)
   const isSleepDarkMode = Boolean(
@@ -438,6 +488,12 @@ export default function App() {
     label: string,
     linkedTaskId?: string
   ) => {
+    const safeMinutes = Math.min(
+      SCORE_RULES.maxFocusMinutesPerDay,
+      Math.floor(durationMinutes || 0)
+    );
+    if (safeMinutes < SCORE_RULES.minFocusSessionMinutes) return;
+
     const now = new Date();
     const todayKey = getTodayKey();
     const hh = String(now.getHours()).padStart(2, '0');
@@ -468,7 +524,7 @@ export default function App() {
         focusSessions: [
           {
             id: `${Date.now()}`,
-            durationMinutes,
+            durationMinutes: safeMinutes,
             label,
             completedAt: `Hoje, ${hh}:${mm}`,
             date: todayKey,
@@ -942,6 +998,38 @@ export default function App() {
     });
   };
 
+  const handleSaveProfile = async (profile: ProfileUpdatePayload) => {
+    setPreferences((prev) => ({
+      ...prev,
+      userName: profile.userName,
+      username: profile.username,
+      bio: profile.bio,
+      avatarUrl: profile.avatarUrl,
+    }));
+
+    if (supabase && authUser) {
+      await supabase.auth.updateUser({
+        data: {
+          full_name: profile.userName,
+          username: profile.username ?? null,
+          bio: profile.bio ?? null,
+        },
+      });
+      const breakdown = getUserScoreBreakdown(preferences);
+      await syncUserRankingScore(
+        authUser,
+        {
+          displayName: profile.userName,
+          username: profile.username,
+          bio: profile.bio,
+          avatarUrl: profile.avatarUrl,
+        },
+        breakdown,
+        { explicitProfile: true }
+      );
+    }
+  };
+
   const handleSignOut = async () => {
     if (supabase) {
       await supabase.auth.signOut();
@@ -958,7 +1046,7 @@ export default function App() {
       className={`fixed inset-0 flex w-full justify-center overflow-hidden transition-colors duration-300 ${
         isSleepDarkMode
           ? 'daybb-dark bg-[radial-gradient(circle_at_top,#271929_0%,#1B121D_55%,#120C14_100%)]'
-          : 'bg-[radial-gradient(circle_at_top,#FDEAF4_0%,#F6E6F0_55%,#F1DFEA_100%)]'
+          : 'bg-[radial-gradient(circle_at_top,#FAC5DF_0%,#F4B4D4_55%,#ED9EC6_100%)]'
       }`}
     >
       <main className="daybb-shell relative flex h-full w-full max-w-[430px] flex-col overflow-hidden shadow-[0_18px_60px_rgba(190,95,138,0.14)] transition-colors duration-300">
@@ -1019,7 +1107,14 @@ export default function App() {
                     onOpenProfile={() => setProfileOpen(true)}
                     onToggleSleepMode={handleToggleSleepMode}
                     onOpenRest={() => handleTabSelect('descanso')}
-                    onOpenProgress={() => handleTabSelect('progresso')}
+                    onOpenProgress={() => {
+                      setProgressSubTab('trilha');
+                      handleTabSelect('progresso');
+                    }}
+                    onOpenRanking={() => {
+                      setProgressSubTab('ranking');
+                      handleTabSelect('progresso');
+                    }}
                     onOpenNewTask={() => {
                       setEditingTask(null);
                       setTaskModalOpen(true);
@@ -1083,6 +1178,9 @@ export default function App() {
                 {activeTab === 'progresso' && (
                   <ProgressView
                     preferences={preferences}
+                    authUser={authUser}
+                    initialSubTab={progressSubTab}
+                    onSubTabChange={setProgressSubTab}
                     onUpdateDailyGoals={handleUpdateDailyGoals}
                     onToggleRoutineTask={handleToggleRoutineTask}
                     onUpdateTaskReminder={handleUpdateTaskReminder}
@@ -1149,6 +1247,7 @@ export default function App() {
               pushFeedback={pushFeedback}
               serverReminders={serverReminders}
               onClose={() => setProfileOpen(false)}
+              onSaveProfile={handleSaveProfile}
               onToggleNotifications={handleToggleNotifications}
               onToggleSound={() =>
                 setPreferences((prev) => ({
@@ -1165,6 +1264,17 @@ export default function App() {
               userEmail={authUser?.email ?? null}
               userName={preferences.userName}
               onSignOut={handleSignOut}
+            />
+
+            <PWAInstallPromptModal
+              enabled={
+                Boolean(authUser) &&
+                preferences.onboardingComplete &&
+                !profileOpen &&
+                !focusOpen &&
+                !taskModalOpen &&
+                !habitModalOpen
+              }
             />
           </>
         )}

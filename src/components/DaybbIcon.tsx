@@ -20,7 +20,8 @@ export type DaybbIconName =
   | 'mood-sleepy'
   | 'mood-cloud'
   | 'bunny'
-  | 'lock';
+  | 'lock'
+  | 'food';
 
 const EMOJI_TO_ICON: Record<string, DaybbIconName> = {
   '🔥': 'flame',
@@ -45,6 +46,7 @@ const EMOJI_TO_ICON: Record<string, DaybbIconName> = {
   '💭': 'mood-cloud',
   '🐰': 'bunny',
   '🔒': 'lock',
+  '🥗': 'food',
 };
 
 interface DaybbIconProps extends SVGProps<SVGSVGElement> {
@@ -415,6 +417,23 @@ export function DaybbIcon({
           />
           <circle cx="12" cy="14.6" r="1.3" fill="#7D6F7D" />
           <path d="M12 15.8V17.4" stroke="#7D6F7D" strokeWidth="1.5" strokeLinecap="round" />
+        </svg>
+      );
+
+    case 'food':
+      return (
+        <svg {...common}>
+          <path
+            d="M4.2 12.2H19.8C19.5 16.4 16.3 19.5 12 19.5C7.7 19.5 4.5 16.4 4.2 12.2Z"
+            fill="#FFE6F0"
+            stroke="#D05C89"
+            strokeWidth="1.5"
+            strokeLinejoin="round"
+          />
+          <circle cx="8.8" cy="10.2" r="2.7" fill="#7CD49E" stroke="#3FA66C" strokeWidth="1.2" />
+          <circle cx="13.8" cy="9.5" r="2.9" fill="#63C789" stroke="#3FA66C" strokeWidth="1.2" />
+          <circle cx="11.2" cy="11.1" r="2.1" fill="#FF8C8C" stroke="#E05A5A" strokeWidth="1.1" />
+          <circle cx="16.2" cy="11.3" r="1.6" fill="#FFD166" stroke="#E09F1F" strokeWidth="1.1" />
         </svg>
       );
   }

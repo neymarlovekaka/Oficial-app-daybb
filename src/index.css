@@ -3,15 +3,15 @@
 @theme {
   --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
 
-  --color-daybb-bg-top: #FEEEF8;
-  --color-daybb-bg-mid: #FFF4FA;
-  --color-daybb-bg-bot: #FCEFF8;
-  --color-daybb-pink: #D05C89;
-  --color-daybb-pink-hover: #BE4B78;
-  --color-daybb-pink-soft: #FEDFE7;
-  --color-daybb-pink-blush: #FDEAF2;
-  --color-daybb-pink-bar: #E185AA;
-  --color-daybb-pink-bar-light: #F7CADE;
+  --color-daybb-bg-top: #FAC5DF;
+  --color-daybb-bg-mid: #FDD8EA;
+  --color-daybb-bg-bot: #F7BBD9;
+  --color-daybb-pink: #E02875;
+  --color-daybb-pink-hover: #C61F66;
+  --color-daybb-pink-soft: #FFC2D9;
+  --color-daybb-pink-blush: #FFE0ED;
+  --color-daybb-pink-bar: #EC488D;
+  --color-daybb-pink-bar-light: #FFA4CB;
   --color-daybb-ink: #241724;
   --color-daybb-muted: #6E5F6E;
   --color-daybb-subtle: #968796;
@@ -27,7 +27,7 @@
 
   html, body {
     font-family: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
-    background-color: #F7E8F1;
+    background-color: #F4B4D4;
     color: #241724;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
@@ -45,27 +45,27 @@
 }
 
 .daybb-shell {
-  background: linear-gradient(180deg, #FEEEF8 0%, #FFF7FC 48%, #FCEFF8 100%);
+  background: linear-gradient(180deg, #FAC5DF 0%, #FDD8EA 48%, #F7BBD9 100%);
 }
 
 .daybb-card {
   background: #FFFFFF;
-  box-shadow: 0 6px 24px rgba(190, 95, 138, 0.08), 0 1px 4px rgba(36, 23, 36, 0.03);
+  box-shadow: 0 6px 24px rgba(214, 38, 114, 0.12), 0 1px 4px rgba(36, 23, 36, 0.04);
 }
 
 .daybb-card-soft {
   background: #FFFFFF;
-  box-shadow: 0 4px 18px rgba(190, 95, 138, 0.07), 0 1px 3px rgba(36, 23, 36, 0.025);
+  box-shadow: 0 4px 18px rgba(214, 38, 114, 0.1), 0 1px 3px rgba(36, 23, 36, 0.03);
 }
 
 .daybb-cta {
-  background: #D05C89;
-  box-shadow: 0 8px 20px rgba(208, 92, 137, 0.28);
-  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1), background-color 150ms ease, box-shadow 150ms ease;
+  background: linear-gradient(135deg, #EB3481 0%, #D91E6D 100%);
+  box-shadow: 0 8px 22px rgba(217, 30, 109, 0.34);
+  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1), filter 150ms ease, box-shadow 150ms ease;
 }
 
 .daybb-cta:hover {
-  background: #C24E7B;
+  filter: brightness(0.95);
 }
 
 .daybb-cta:active {
@@ -305,6 +305,86 @@
 }
 
 /* =========================================================
+   DAYBB Vibrant Pink Palette Boost (Light Mode)
+   Makes every button, tab, badge, icon, and surface pop
+   ========================================================= */
+:root:not(.daybb-dark) [class*="bg-[#D05C89]"],
+:root:not(.daybb-dark) [class*="bg-[#D34F80]"],
+:root:not(.daybb-dark) [class*="bg-[#D84F82]"] {
+  background-color: #E02875 !important;
+}
+
+:root:not(.daybb-dark) [class*="text-[#D05C89]"],
+:root:not(.daybb-dark) [class*="text-[#D84F82]"],
+:root:not(.daybb-dark) [class*="text-[#C85382]"],
+:root:not(.daybb-dark) [class*="text-[#C85482]"],
+:root:not(.daybb-dark) [class*="text-[#C95282]"],
+:root:not(.daybb-dark) [class*="text-[#B84572]"],
+:root:not(.daybb-dark) [class*="text-[#B94A76]"] {
+  color: #C91F67 !important;
+}
+
+:root:not(.daybb-dark) [class*="bg-[#FEDFE7]"] {
+  background-color: #FFC2D9 !important;
+}
+
+:root:not(.daybb-dark) [class*="bg-[#FFF4F8]"],
+:root:not(.daybb-dark) [class*="bg-[#FFF3F8]"],
+:root:not(.daybb-dark) [class*="bg-[#FFF6FA]"],
+:root:not(.daybb-dark) [class*="bg-[#FFF1F6]"],
+:root:not(.daybb-dark) [class*="bg-[#FFF0F6]"],
+:root:not(.daybb-dark) [class*="bg-[#FFF0F5]"],
+:root:not(.daybb-dark) [class*="bg-[#FFF2F6]"],
+:root:not(.daybb-dark) [class*="bg-[#FFF8FB]"] {
+  background-color: #FFE7F1 !important;
+}
+
+:root:not(.daybb-dark) [class*="bg-[#FEE3EE]"],
+:root:not(.daybb-dark) [class*="bg-[#FEE4EC]"],
+:root:not(.daybb-dark) [class*="bg-[#FEE8F1]"],
+:root:not(.daybb-dark) [class*="bg-[#FDE8F1]"] {
+  background-color: #FFD0E3 !important;
+}
+
+:root:not(.daybb-dark) [class*="bg-[#F4B6D0]"] {
+  background-color: #F483B3 !important;
+}
+
+:root:not(.daybb-dark) [class*="border-[#F0C2D5]"],
+:root:not(.daybb-dark) [class*="border-[#F0DCE6]"],
+:root:not(.daybb-dark) [class*="border-[#F6CADB]"],
+:root:not(.daybb-dark) [class*="border-[#DF89AC]"] {
+  border-color: #F08CB6 !important;
+}
+
+:root:not(.daybb-dark) [class*="stroke-[#D05C89]"],
+:root:not(.daybb-dark) [class*="stroke-[#DE709D]"],
+:root:not(.daybb-dark) [class*="stroke-[#CC6490]"] {
+  stroke: #E02875 !important;
+}
+
+:root:not(.daybb-dark) [class*="ring-[#F4C4D8]"],
+:root:not(.daybb-dark) [class*="ring-[#D05C89]"],
+:root:not(.daybb-dark) [class*="ring-[#D84F82]"] {
+  --tw-ring-color: #E02875 !important;
+}
+
+:root:not(.daybb-dark) [class*="from-[#FCEFF8]"] {
+  --tw-gradient-from: rgba(247, 187, 217, 0.96) var(--tw-gradient-from-position) !important;
+  --tw-gradient-via: rgba(247, 187, 217, 0.62) var(--tw-gradient-via-position) !important;
+  --tw-gradient-to: rgba(247, 187, 217, 0) var(--tw-gradient-to-position) !important;
+}
+
+:root:not(.daybb-dark) .daybb-ranking-hero {
+  background: linear-gradient(135deg, #FFEDB8 0%, #FFC4DC 58%, #FFB1D2 100%) !important;
+}
+
+:root:not(.daybb-dark) .daybb-nav-glass {
+  background: rgba(255, 240, 247, 0.88);
+  box-shadow: 0 10px 30px rgba(180, 24, 92, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.82);
+}
+
+/* =========================================================
    DAYBB Modo Sono — Dark Theme (.daybb-dark)
    Cozy plum-night palette preserving DAYBB pink identity
    ========================================================= */
@@ -325,8 +405,8 @@
 }
 
 .daybb-dark .daybb-cta {
-  background: #D05C89;
-  box-shadow: 0 8px 22px rgba(208, 92, 137, 0.35);
+  background: linear-gradient(135deg, #EB3481 0%, #D91E6D 100%);
+  box-shadow: 0 8px 22px rgba(224, 40, 117, 0.42);
 }
 
 .daybb-dark .daybb-nav-glass {
@@ -387,7 +467,7 @@
 .daybb-dark [class*="text-[#B84572]"],
 .daybb-dark [class*="text-[#B94A76]"],
 .daybb-dark [class*="text-[#A35675]"] {
-  color: #F28FB6 !important;
+  color: #FF5EA3 !important;
 }
 
 /* Soft tinted inner surfaces */
@@ -539,10 +619,148 @@
 }
 
 .daybb-dark [class*="text-[#D84F82]"] {
-  color: #F28FB6 !important;
+  color: #FF5EA3 !important;
 }
 
-.daybb-dark [class*="bg-[#D84F82]"] {
-  background-color: #F28FB6 !important;
+.daybb-dark [class*="bg-[#D84F82]"],
+.daybb-dark [class*="bg-[#D05C89]"],
+.daybb-dark [class*="bg-[#D34F80]"] {
+  background-color: #E02875 !important;
 }
+
+/* =========================================================
+   DAYBB Ranking — Gold / Silver / Bronze Podium & Hero
+   ========================================================= */
+.daybb-ranking-hero {
+  background: linear-gradient(135deg, #FFF3D6 0%, #FFE4EE 58%, #FEDFE7 100%);
+}
+
+.daybb-medal-gold {
+  background: linear-gradient(135deg, #FFE07D 0%, #F5B82E 100%);
+}
+
+.daybb-medal-silver {
+  background: linear-gradient(135deg, #F0F3F8 0%, #C4CDD9 100%);
+}
+
+.daybb-medal-bronze {
+  background: linear-gradient(135deg, #F5CBA7 0%, #D48A55 100%);
+}
+
+.daybb-podium-gold {
+  background: linear-gradient(180deg, #FFF3C4 0%, #FFE18A 100%);
+  border: 1.5px solid #EAB52E;
+}
+
+.daybb-podium-silver {
+  background: linear-gradient(180deg, #F4F6FA 0%, #DFE5EE 100%);
+  border: 1.5px solid #B5BFCF;
+}
+
+.daybb-podium-bronze {
+  background: linear-gradient(180deg, #FCE8D8 0%, #F0C4A0 100%);
+  border: 1.5px solid #D38D5A;
+}
+
+.daybb-rank-row-gold {
+  background: linear-gradient(90deg, #FFF8DC 0%, #FFFDF4 100%);
+  border: 1px solid #F0CE6B;
+}
+
+.daybb-rank-row-silver {
+  background: linear-gradient(90deg, #F3F5F9 0%, #FAFBFD 100%);
+  border: 1px solid #CFD6E1;
+}
+
+.daybb-rank-row-bronze {
+  background: linear-gradient(90deg, #FDF0E5 0%, #FFF9F4 100%);
+  border: 1px solid #E5B996;
+}
+
+.daybb-dark .daybb-ranking-hero {
+  background: linear-gradient(135deg, #3F2F1B 0%, #3E2233 58%, #341D2D 100%);
+}
+
+.daybb-dark .daybb-podium-gold {
+  background: linear-gradient(180deg, #473618 0%, #382913 100%);
+  border-color: #C99824;
+}
+
+.daybb-dark .daybb-podium-silver {
+  background: linear-gradient(180deg, #353844 0%, #292C36 100%);
+  border-color: #8994A5;
+}
+
+.daybb-dark .daybb-podium-bronze {
+  background: linear-gradient(180deg, #442E21 0%, #352319 100%);
+  border-color: #B97A4B;
+}
+
+.daybb-dark .daybb-rank-row-gold {
+  background: linear-gradient(90deg, #3E3016 0%, #2B2219 100%);
+  border-color: #8E6C1E;
+}
+
+.daybb-dark .daybb-rank-row-silver {
+  background: linear-gradient(90deg, #30343F 0%, #26232D 100%);
+  border-color: #677081;
+}
+
+.daybb-dark .daybb-rank-row-bronze {
+  background: linear-gradient(90deg, #3C281E 0%, #2A1F22 100%);
+  border-color: #8A5B39;
+}
+
+.daybb-dark [class*="text-[#6B4700]"] {
+  color: #3E2800 !important;
+}
+
+.daybb-dark [class*="text-[#3D4552]"] {
+  color: #1F2630 !important;
+}
+
+.daybb-dark [class*="text-[#5C3116]"] {
+  color: #361A09 !important;
+}
+
+.daybb-dark [class*="text-[#B26E00]"],
+.daybb-dark [class*="text-[#C98A00]"],
+.daybb-dark [class*="text-[#D49100]"] {
+  color: #F6C548 !important;
+}
+
+.daybb-dark [class*="text-[#6F7B8C]"] {
+  color: #C2CCD9 !important;
+}
+
+.daybb-dark [class*="text-[#A65E2B]"] {
+  color: #E7A26F !important;
+}
+
+.daybb-dark [class*="bg-white/75"],
+.daybb-dark [class*="bg-white/70"] {
+  background-color: rgba(37, 26, 40, 0.72) !important;
+}
+
+.daybb-rank-row-me {
+  background: linear-gradient(90deg, #FFD3E5 0%, #FFE9F2 100%);
+  border: 2px solid #E02875;
+  box-shadow: 0 6px 18px rgba(224, 40, 117, 0.18);
+}
+
+.daybb-dark .daybb-rank-row-me {
+  background: linear-gradient(90deg, #4B1F38 0%, #331B2B 100%);
+  border: 2px solid #FF5EA3;
+  box-shadow: 0 6px 20px rgba(255, 94, 163, 0.2);
+}
+
+.daybb-podium-me-ring {
+  box-shadow: 0 0 0 3px #E02875, 0 8px 18px rgba(224, 40, 117, 0.28);
+}
+
+.daybb-dark .daybb-podium-me-ring {
+  box-shadow: 0 0 0 3px #FF5EA3, 0 8px 18px rgba(255, 94, 163, 0.3);
+}
+
+
 

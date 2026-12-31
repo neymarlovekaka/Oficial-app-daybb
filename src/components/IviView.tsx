@@ -11,6 +11,7 @@ import {
   shiftDateKey,
 } from '../utils/routineStore';
 import { DaybbIcon } from './DaybbIcon';
+import { getUserAvatarSrc } from '../utils/profileUtils';
 
 interface IviViewProps {
   preferences: UserPreferences;
@@ -121,8 +122,8 @@ export function IviView({
           className="flex h-10 w-10 items-center justify-center overflow-hidden rounded-full bg-white p-[2px] shadow-[0_3px_10px_rgba(190,95,138,0.16)] transition-transform active:scale-95"
         >
           <img
-            src="/assets/ivi/ivi_avatar_clean.png"
-            alt="Ivi"
+            src={getUserAvatarSrc(preferences.avatarUrl)}
+            alt={preferences.userName || 'Perfil'}
             className="h-full w-full rounded-full object-cover"
           />
         </button>

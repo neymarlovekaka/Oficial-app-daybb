@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { CalendarCheck, Check, Moon, Plus, Sunrise, Trash2 } from 'lucide-react';
 import type { UserPreferences } from '../types/daybb';
 import { getTodayKey, getWeekdayShort, shiftDateKey } from '../utils/routineStore';
+import { getUserAvatarSrc } from '../utils/profileUtils';
 
 interface RestViewProps {
   preferences: UserPreferences;
@@ -112,8 +113,8 @@ export function RestView({
           className="flex h-11 w-11 items-center justify-center overflow-hidden rounded-full bg-white p-[2px] shadow-[0_3px_10px_rgba(190,95,138,0.16)] transition-transform active:scale-95"
         >
           <img
-            src="/assets/ivi/ivi_avatar_clean.png"
-            alt="Ivi"
+            src={getUserAvatarSrc(preferences.avatarUrl)}
+            alt={preferences.userName || 'Perfil'}
             className="h-full w-full rounded-full object-cover"
           />
         </button>

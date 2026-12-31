@@ -8,8 +8,8 @@
   "display": "standalone",
   "orientation": "portrait",
   "lang": "pt-BR",
-  "theme_color": "#FEEEF8",
-  "background_color": "#FEEEF8",
+  "theme_color": "#FAC5DF",
+  "background_color": "#FAC5DF",
   "icons": [
     {
       "src": "/pwa-192x192.png",

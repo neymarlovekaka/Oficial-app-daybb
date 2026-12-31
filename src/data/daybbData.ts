@@ -14,6 +14,7 @@ export const PRIORITY_OPTIONS = [
   { id: 'focus', emoji: '🎯', label: 'Ter mais foco e produtividade' },
   { id: 'sleep', emoji: '🌙', label: 'Dormir melhor e mais cedo' },
   { id: 'mental-health', emoji: '💛', label: 'Cuidar da saúde mental e hábitos' },
+  { id: 'nutrition', emoji: '🥗', label: 'Se alimentar bem' },
   { id: 'present', emoji: '🌿', label: 'Organizar melhor o meu dia' },
 ];
 
@@ -153,6 +154,18 @@ export const DEFAULT_ROUTINE_TASKS: RoutineTask[] = [
     stars: 10,
     completed: false,
     reminderTime: '15:00',
+    reminderEnabled: true,
+  },
+  {
+    id: 'rt-food',
+    phase: 1,
+    title: 'Se alimentar bem',
+    description: 'Faça uma refeição equilibrada e com calma, sem distrações.',
+    emoji: '🥗',
+    durationLabel: '30 min',
+    stars: 15,
+    completed: false,
+    reminderTime: '12:30',
     reminderEnabled: true,
   },
   {

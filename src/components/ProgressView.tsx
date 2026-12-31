@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import type { User } from '@supabase/supabase-js';
 import { Minus, Plus } from 'lucide-react';
 import { DEFAULT_PREFERENCES, formatMinutes } from '../data/daybbData';
 import type { DailyGoals, RoutineTask, UserPreferences } from '../types/daybb';
@@ -14,10 +15,17 @@ import {
   getWeekdayShort,
 } from '../utils/routineStore';
 import { RoutinePath } from './RoutinePath';
+import { RankingView } from './RankingView';
 import { DaybbIcon } from './DaybbIcon';
+import { getUserAvatarSrc } from '../utils/profileUtils';
+
+export type ProgressSubTab = 'trilha' | 'metas' | 'ranking';
 
 interface ProgressViewProps {
   preferences: UserPreferences;
+  authUser: User | null;
+  initialSubTab?: ProgressSubTab;
+  onSubTabChange?: (tab: ProgressSubTab) => void;
   onUpdateDailyGoals: (goals: DailyGoals) => void;
   onToggleRoutineTask: (id: string) => void;
   onUpdateTaskReminder: (id: string, time: string | undefined) => void;
@@ -32,6 +40,9 @@ interface ProgressViewProps {
 
 export function ProgressView({
   preferences,
+  authUser,
+  initialSubTab = 'trilha',
+  onSubTabChange,
   onUpdateDailyGoals,
   onToggleRoutineTask,
   onUpdateTaskReminder,
@@ -43,7 +54,16 @@ export function ProgressView({
   onTestTaskNotification,
   onOpenProfile,
 }: ProgressViewProps) {
-  const [subTab, setSubTab] = useState<'trilha' | 'metas'>('trilha');
+  const [subTab, setSubTab] = useState<ProgressSubTab>(initialSubTab);
+
+  useEffect(() => {
+    setSubTab(initialSubTab);
+  }, [initialSubTab]);
+
+  const handleSelectSubTab = (tab: ProgressSubTab) => {
+    setSubTab(tab);
+    onSubTabChange?.(tab);
+  };
 
   const todayKey = getTodayKey();
   const routineTasks = preferences.routineTasks ?? DEFAULT_PREFERENCES.routineTasks ?? [];
@@ -76,42 +96,44 @@ export function ProgressView({
           className="flex h-11 w-11 items-center justify-center overflow-hidden rounded-full bg-white p-[2px] shadow-[0_3px_10px_rgba(190,95,138,0.16)] transition-transform active:scale-95"
         >
           <img
-            src="/assets/ivi/ivi_avatar_clean.png"
-            alt="Ivi"
+            src={getUserAvatarSrc(preferences.avatarUrl)}
+            alt={preferences.userName || 'Perfil'}
             className="h-full w-full rounded-full object-cover"
           />
         </button>
 
         <h1 className="text-[20px] font-extrabold tracking-[-0.02em] text-[#241724]">
-          {subTab === 'trilha' ? 'Trilha do Dia' : 'Metas & Conquistas'}
+          {subTab === 'trilha'
+            ? 'Trilha do Dia'
+            : subTab === 'ranking'
+            ? 'Ranking'
+            : 'Metas & Conquistas'}
         </h1>
 
         <div className="w-11" aria-hidden="true" />
       </header>
 
-      <div className="grid grid-cols-2 rounded-full bg-[#EEEAEF] p-1">
-        <button
-          type="button"
-          onClick={() => setSubTab('trilha')}
-          className={`h-[34px] rounded-full text-[13.5px] font-bold transition-all duration-200 ${
-            subTab === 'trilha'
-              ? 'bg-[#D05C89] text-white shadow-[0_3px_10px_rgba(208,92,137,0.3)]'
-              : 'text-[#4D3F4D] hover:text-[#241724]'
-          }`}
-        >
-          Trilha
-        </button>
-        <button
-          type="button"
-          onClick={() => setSubTab('metas')}
-          className={`h-[34px] rounded-full text-[13.5px] font-bold transition-all duration-200 ${
-            subTab === 'metas'
-              ? 'bg-[#D05C89] text-white shadow-[0_3px_10px_rgba(208,92,137,0.3)]'
-              : 'text-[#4D3F4D] hover:text-[#241724]'
-          }`}
-        >
-          Metas &amp; Conquistas
-        </button>
+      <div className="grid grid-cols-3 rounded-full bg-[#EEEAEF] p-1">
+        {(
+          [
+            { id: 'trilha', label: 'Trilha' },
+            { id: 'metas', label: 'Metas' },
+            { id: 'ranking', label: 'Ranking' },
+          ] as const
+        ).map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => handleSelectSubTab(item.id)}
+            className={`h-[34px] rounded-full text-[13px] font-bold transition-all duration-200 ${
+              subTab === item.id
+                ? 'bg-[#D05C89] text-white shadow-[0_3px_10px_rgba(208,92,137,0.3)]'
+                : 'text-[#4D3F4D] hover:text-[#241724]'
+            }`}
+          >
+            {item.label}
+          </button>
+        ))}
       </div>
 
       {subTab === 'trilha' ? (
@@ -128,6 +150,10 @@ export function ProgressView({
             onStartFocus={onStartFocus}
             onTestTaskNotification={onTestTaskNotification}
           />
+        </div>
+      ) : subTab === 'ranking' ? (
+        <div key="ranking-panel" className="daybb-soft-switch">
+          <RankingView preferences={preferences} authUser={authUser} />
         </div>
       ) : (
         <div key="metas-panel" className="daybb-soft-switch flex flex-col gap-3.5">
