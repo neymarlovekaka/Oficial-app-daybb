@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AuthView, type AuthMode } from './components/AuthView';
 import { BottomNav } from './components/BottomNav';
 import { FocusTimerModal } from './components/FocusTimerModal';
+import { HabitSheetModal } from './components/HabitSheetModal';
 import { HistoryView } from './components/HistoryView';
 import { HomeView } from './components/HomeView';
 import { IviView } from './components/IviView';
@@ -14,13 +15,29 @@ import { OnboardingFlow } from './components/OnboardingFlow';
 import { ProfileModal } from './components/ProfileModal';
 import { ProgressView } from './components/ProgressView';
 import { RestView } from './components/RestView';
+import { TaskSheetModal } from './components/TaskSheetModal';
 import { DEFAULT_PREFERENCES } from './data/daybbData';
 import {
   getDisplayNameFromUser,
   shouldShowOnboardingForUser,
   supabase,
 } from './lib/supabase';
-import type { AppTab, MoodId, RoutineTask, UserPreferences } from './types/daybb';
+import type {
+  AppTab,
+  DailyGoals,
+  HabitFrequency,
+  HabitItem,
+  MoodId,
+  PlannerTask,
+  RoutineTask,
+  TaskPriority,
+  UserPreferences,
+} from './types/daybb';
+import {
+  getTodayKey,
+  syncRoutineHistoryEntry,
+  updateMoodHistory,
+} from './utils/routineStore';
 import {
   playGentleChime,
   requestBrowserNotificationPermission,
@@ -38,16 +55,21 @@ import {
   type ServerReminder,
 } from './utils/pushClient';
 
-const STORAGE_PREFIX = 'daybb_preferences_v1';
+const LEGACY_STORAGE_PREFIX = 'daybb_preferences_v1';
+const STORAGE_PREFIX = 'daybb_preferences_v2';
 const HAS_ACCOUNT_KEY = 'daybb_has_account_v1';
 
 function getStorageKey(userId?: string | null): string {
   return userId ? `${STORAGE_PREFIX}_${userId}` : STORAGE_PREFIX;
 }
 
-function readStoredPreferences(userId?: string | null): Partial<UserPreferences> | null {
+function getLegacyStorageKey(userId?: string | null): string {
+  return userId ? `${LEGACY_STORAGE_PREFIX}_${userId}` : LEGACY_STORAGE_PREFIX;
+}
+
+function readJsonStorage(key: string): Partial<UserPreferences> | null {
   try {
-    const raw = window.localStorage.getItem(getStorageKey(userId));
+    const raw = window.localStorage.getItem(key);
     if (!raw) return null;
     return JSON.parse(raw) as Partial<UserPreferences>;
   } catch {
@@ -55,15 +77,65 @@ function readStoredPreferences(userId?: string | null): Partial<UserPreferences>
   }
 }
 
-function loadPreferencesForUser(user: User): UserPreferences {
-  const stored = readStoredPreferences(user.id);
-  const showOnboarding = shouldShowOnboardingForUser(user, stored?.onboardingComplete);
+function buildFreshZeroPreferences(user: User, keep?: Partial<UserPreferences> | null): UserPreferences {
+  const showOnboarding = shouldShowOnboardingForUser(user, keep?.onboardingComplete);
   return {
     ...DEFAULT_PREFERENCES,
-    ...(stored ?? {}),
     onboardingComplete: !showOnboarding,
     userName: getDisplayNameFromUser(user),
+    priorities: keep?.priorities ?? DEFAULT_PREFERENCES.priorities,
+    dailyPhoneEstimate: keep?.dailyPhoneEstimate ?? DEFAULT_PREFERENCES.dailyPhoneEstimate,
+    notificationsEnabled: keep?.notificationsEnabled ?? DEFAULT_PREFERENCES.notificationsEnabled,
+    notificationSoundEnabled:
+      keep?.notificationSoundEnabled ?? DEFAULT_PREFERENCES.notificationSoundEnabled,
+    bedtime: keep?.bedtime ?? DEFAULT_PREFERENCES.bedtime,
+    wakeupTime: keep?.wakeupTime ?? DEFAULT_PREFERENCES.wakeupTime,
+    // Strictly zeroed metrics for every account on first load of v2
+    sleepModeEnabled: false,
+    routineTasks: (DEFAULT_PREFERENCES.routineTasks ?? []).map((t) => ({ ...t, completed: false })),
+    routineStars: 0,
+    windDown: DEFAULT_PREFERENCES.windDown.map((w) => ({ ...w, completed: false })),
+    tomorrowPrep: (DEFAULT_PREFERENCES.tomorrowPrep ?? []).map((p) => ({ ...p, completed: false })),
+    focusSessions: [],
+    extraMinutesToday: 0,
+    gratitudeNotes: [],
+    tasks: [],
+    habits: [],
+    sleepLog: {},
+    moodHistory: [],
+    routineHistory: {},
+    dailyGoals: { ...(DEFAULT_PREFERENCES.dailyGoals ?? { tasksPerDay: 3, habitsPerDay: 3, focusMinutesPerDay: 25 }) },
   };
+}
+
+function loadPreferencesForUser(user: User): UserPreferences {
+  const v2Key = getStorageKey(user.id);
+  const storedV2 = readJsonStorage(v2Key);
+
+  if (storedV2) {
+    const showOnboarding = shouldShowOnboardingForUser(user, storedV2.onboardingComplete);
+    return {
+      ...DEFAULT_PREFERENCES,
+      ...storedV2,
+      onboardingComplete: !showOnboarding,
+      userName: getDisplayNameFromUser(user),
+    };
+  }
+
+  // One-time clean reset for accounts that had old v1 seeded metrics
+  const legacyKey = getLegacyStorageKey(user.id);
+  const storedLegacy = readJsonStorage(legacyKey);
+  const fresh = buildFreshZeroPreferences(user, storedLegacy);
+
+  try {
+    window.localStorage.setItem(v2Key, JSON.stringify(fresh));
+    window.localStorage.removeItem(legacyKey);
+    window.localStorage.removeItem(LEGACY_STORAGE_PREFIX);
+  } catch {
+    // Ignore storage quota errors
+  }
+
+  return fresh;
 }
 
 function getInitialAuthMode(): AuthMode {
@@ -85,6 +157,11 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<AppTab>('inicio');
   const [tabDirection, setTabDirection] = useState<'next' | 'prev'>('next');
   const [focusOpen, setFocusOpen] = useState(false);
+  const [focusContext, setFocusContext] = useState<{ label?: string; taskId?: string }>({});
+  const [taskModalOpen, setTaskModalOpen] = useState(false);
+  const [editingTask, setEditingTask] = useState<PlannerTask | null>(null);
+  const [habitModalOpen, setHabitModalOpen] = useState(false);
+  const [editingHabit, setEditingHabit] = useState<HabitItem | null>(null);
   const [profileOpen, setProfileOpen] = useState(false);
   const [activeNotification, setActiveNotification] =
     useState<ActiveBannerNotification | null>(null);
@@ -151,6 +228,17 @@ export default function App() {
     }
   }, [preferences, authUser]);
 
+  // Toggle dark mode automatically while Modo Sono is active (only inside main app)
+  const isSleepDarkMode = Boolean(
+    authUser && preferences.onboardingComplete && preferences.sleepModeEnabled
+  );
+  useEffect(() => {
+    document.documentElement.classList.toggle('daybb-dark', isSleepDarkMode);
+    return () => {
+      document.documentElement.classList.remove('daybb-dark');
+    };
+  }, [isSleepDarkMode]);
+
   const showForegroundPushBanner = useCallback(
     (payload: ActiveBannerNotification) => {
       setActiveNotification(payload);
@@ -216,7 +304,8 @@ export default function App() {
       return {
         ...prev,
         routineTasks: updated,
-        routineStars: (prev.routineStars ?? 45) + delta,
+        routineStars: (prev.routineStars ?? 0) + delta,
+        routineHistory: syncRoutineHistoryEntry(prev, updated),
       };
     });
     void updateServerReminder(taskId, { completed: true, clearSnooze: true });
@@ -339,8 +428,18 @@ export default function App() {
     scrollToTop('smooth');
   };
 
-  const handleCompleteFocusSession = (durationMinutes: number, label: string) => {
+  const handleOpenFocus = (initialLabel?: string, initialTaskId?: string) => {
+    setFocusContext({ label: initialLabel, taskId: initialTaskId });
+    setFocusOpen(true);
+  };
+
+  const handleCompleteFocusSession = (
+    durationMinutes: number,
+    label: string,
+    linkedTaskId?: string
+  ) => {
     const now = new Date();
+    const todayKey = getTodayKey();
     const hh = String(now.getHours()).padStart(2, '0');
     const mm = String(now.getMinutes()).padStart(2, '0');
     const completedFocusIds: string[] = [];
@@ -356,6 +455,14 @@ export default function App() {
         }
         return t;
       });
+      const updatedPlannerTasks = linkedTaskId
+        ? (prev.tasks ?? []).map((t) =>
+            t.id === linkedTaskId && !t.completed
+              ? { ...t, completed: true, completedAt: now.toISOString() }
+              : t
+          )
+        : prev.tasks;
+
       return {
         ...prev,
         focusSessions: [
@@ -364,11 +471,15 @@ export default function App() {
             durationMinutes,
             label,
             completedAt: `Hoje, ${hh}:${mm}`,
+            date: todayKey,
+            taskId: linkedTaskId,
           },
           ...prev.focusSessions,
         ],
+        tasks: updatedPlannerTasks,
         routineTasks: updatedTasks,
-        routineStars: (prev.routineStars ?? 45) + starBonus,
+        routineStars: (prev.routineStars ?? 0) + starBonus,
+        routineHistory: syncRoutineHistoryEntry(prev, updatedTasks),
       };
     });
 
@@ -377,8 +488,147 @@ export default function App() {
     });
   };
 
+  const handleSaveTask = (data: {
+    id?: string;
+    title: string;
+    description: string;
+    date: string;
+    time?: string;
+    priority: TaskPriority;
+  }) => {
+    setPreferences((prev) => {
+      const list = prev.tasks ?? [];
+      if (data.id) {
+        return {
+          ...prev,
+          tasks: list.map((t) =>
+            t.id === data.id
+              ? {
+                  ...t,
+                  title: data.title,
+                  description: data.description,
+                  date: data.date,
+                  time: data.time,
+                  priority: data.priority,
+                }
+              : t
+          ),
+        };
+      }
+      return {
+        ...prev,
+        tasks: [
+          {
+            id: `task-${Date.now()}`,
+            title: data.title,
+            description: data.description,
+            date: data.date,
+            time: data.time,
+            priority: data.priority,
+            completed: false,
+            createdAt: new Date().toISOString(),
+          },
+          ...list,
+        ],
+      };
+    });
+  };
+
+  const handleToggleTask = (id: string) => {
+    setPreferences((prev) => ({
+      ...prev,
+      tasks: (prev.tasks ?? []).map((t) =>
+        t.id === id
+          ? {
+              ...t,
+              completed: !t.completed,
+              completedAt: !t.completed ? new Date().toISOString() : undefined,
+            }
+          : t
+      ),
+    }));
+  };
+
+  const handleDeleteTask = (id: string) => {
+    setPreferences((prev) => ({
+      ...prev,
+      tasks: (prev.tasks ?? []).filter((t) => t.id !== id),
+    }));
+  };
+
+  const handleSaveHabit = (data: {
+    id?: string;
+    title: string;
+    emoji: string;
+    frequency: HabitFrequency;
+    scheduledTime?: string;
+  }) => {
+    setPreferences((prev) => {
+      const list = prev.habits ?? [];
+      if (data.id) {
+        return {
+          ...prev,
+          habits: list.map((h) =>
+            h.id === data.id
+              ? {
+                  ...h,
+                  title: data.title,
+                  emoji: data.emoji,
+                  frequency: data.frequency,
+                  scheduledTime: data.scheduledTime,
+                }
+              : h
+          ),
+        };
+      }
+      return {
+        ...prev,
+        habits: [
+          ...list,
+          {
+            id: `habit-${Date.now()}`,
+            title: data.title,
+            emoji: data.emoji,
+            frequency: data.frequency,
+            scheduledTime: data.scheduledTime,
+            completedDates: [],
+            createdAt: new Date().toISOString(),
+          },
+        ],
+      };
+    });
+  };
+
+  const handleToggleHabitToday = (id: string) => {
+    const todayKey = getTodayKey();
+    setPreferences((prev) => ({
+      ...prev,
+      habits: (prev.habits ?? []).map((h) => {
+        if (h.id !== id) return h;
+        const done = h.completedDates.includes(todayKey);
+        return {
+          ...h,
+          completedDates: done
+            ? h.completedDates.filter((d) => d !== todayKey)
+            : [...h.completedDates, todayKey],
+        };
+      }),
+    }));
+  };
+
+  const handleDeleteHabit = (id: string) => {
+    setPreferences((prev) => ({
+      ...prev,
+      habits: (prev.habits ?? []).filter((h) => h.id !== id),
+    }));
+  };
+
   const handleSelectMood = (mood: MoodId) => {
-    setPreferences((prev) => ({ ...prev, mood }));
+    setPreferences((prev) => ({
+      ...prev,
+      mood,
+      moodHistory: updateMoodHistory(prev, mood),
+    }));
   };
 
   const handleToggleSleepMode = () => {
@@ -420,6 +670,49 @@ export default function App() {
     }));
   };
 
+  const handleToggleTomorrowPrep = (id: string) => {
+    setPreferences((prev) => ({
+      ...prev,
+      tomorrowPrep: (prev.tomorrowPrep ?? []).map((item) =>
+        item.id === id ? { ...item, completed: !item.completed } : item
+      ),
+    }));
+  };
+
+  const handleAddTomorrowPrep = (text: string) => {
+    setPreferences((prev) => ({
+      ...prev,
+      tomorrowPrep: [
+        ...(prev.tomorrowPrep ?? []),
+        { id: `tp-${Date.now()}`, text, completed: false },
+      ],
+    }));
+  };
+
+  const handleRemoveTomorrowPrep = (id: string) => {
+    setPreferences((prev) => ({
+      ...prev,
+      tomorrowPrep: (prev.tomorrowPrep ?? []).filter((item) => item.id !== id),
+    }));
+  };
+
+  const handleLogSleepRoutineToday = () => {
+    const todayKey = getTodayKey();
+    setPreferences((prev) => ({
+      ...prev,
+      sleepLog: {
+        ...(prev.sleepLog ?? {}),
+        [todayKey]: {
+          bedtime: prev.bedtime,
+          wakeupTime: prev.wakeupTime,
+          windDownDone: prev.windDown.filter((w) => w.completed).length,
+          windDownTotal: prev.windDown.length,
+          loggedAt: new Date().toISOString(),
+        },
+      },
+    }));
+  };
+
   const handleAddGratitudeNote = (text: string) => {
     const now = new Date();
     const hh = String(now.getHours()).padStart(2, '0');
@@ -433,8 +726,8 @@ export default function App() {
     }));
   };
 
-  const handleUpdateGoal = (dailyGoalMinutes: number) => {
-    setPreferences((prev) => ({ ...prev, dailyGoalMinutes }));
+  const handleUpdateDailyGoals = (dailyGoals: DailyGoals) => {
+    setPreferences((prev) => ({ ...prev, dailyGoals }));
   };
 
   const handleToggleRoutineTask = (id: string) => {
@@ -452,7 +745,8 @@ export default function App() {
       return {
         ...prev,
         routineTasks: updated,
-        routineStars: Math.max(0, (prev.routineStars ?? 45) + starDelta),
+        routineStars: Math.max(0, (prev.routineStars ?? 0) + starDelta),
+        routineHistory: syncRoutineHistoryEntry(prev, updated),
       };
     });
     if (nextCompletedState !== null) {
@@ -466,17 +760,19 @@ export default function App() {
   const handleAddRoutineTask = (task: Omit<RoutineTask, 'id' | 'completed'>) => {
     setPreferences((prev) => {
       const list = prev.routineTasks ?? DEFAULT_PREFERENCES.routineTasks ?? [];
+      const updated: RoutineTask[] = [
+        ...list,
+        {
+          ...task,
+          id: `rt-custom-${Date.now()}`,
+          completed: false,
+          reminderEnabled: Boolean(task.reminderTime),
+        },
+      ];
       return {
         ...prev,
-        routineTasks: [
-          ...list,
-          {
-            ...task,
-            id: `rt-custom-${Date.now()}`,
-            completed: false,
-            reminderEnabled: Boolean(task.reminderTime),
-          },
-        ],
+        routineTasks: updated,
+        routineHistory: syncRoutineHistoryEntry(prev, updated),
       };
     });
   };
@@ -484,9 +780,11 @@ export default function App() {
   const handleRemoveRoutineTask = (id: string) => {
     setPreferences((prev) => {
       const list = prev.routineTasks ?? DEFAULT_PREFERENCES.routineTasks ?? [];
+      const updated = list.filter((t) => t.id !== id);
       return {
         ...prev,
-        routineTasks: list.filter((t) => t.id !== id),
+        routineTasks: updated,
+        routineHistory: syncRoutineHistoryEntry(prev, updated),
       };
     });
     setServerReminders((prev) => prev.filter((r) => r.id !== id));
@@ -496,9 +794,11 @@ export default function App() {
   const handleResetRoutineDay = () => {
     setPreferences((prev) => {
       const list = prev.routineTasks ?? DEFAULT_PREFERENCES.routineTasks ?? [];
+      const updated = list.map((t) => ({ ...t, completed: false }));
       return {
         ...prev,
-        routineTasks: list.map((t) => ({ ...t, completed: false })),
+        routineTasks: updated,
+        routineHistory: syncRoutineHistoryEntry(prev, updated),
       };
     });
   };
@@ -654,8 +954,14 @@ export default function App() {
   };
 
   return (
-    <div className="fixed inset-0 flex w-full justify-center overflow-hidden bg-[radial-gradient(circle_at_top,#FDEAF4_0%,#F6E6F0_55%,#F1DFEA_100%)]">
-      <main className="daybb-shell relative flex h-full w-full max-w-[430px] flex-col overflow-hidden shadow-[0_18px_60px_rgba(190,95,138,0.14)]">
+    <div
+      className={`fixed inset-0 flex w-full justify-center overflow-hidden transition-colors duration-300 ${
+        isSleepDarkMode
+          ? 'daybb-dark bg-[radial-gradient(circle_at_top,#271929_0%,#1B121D_55%,#120C14_100%)]'
+          : 'bg-[radial-gradient(circle_at_top,#FDEAF4_0%,#F6E6F0_55%,#F1DFEA_100%)]'
+      }`}
+    >
+      <main className="daybb-shell relative flex h-full w-full max-w-[430px] flex-col overflow-hidden shadow-[0_18px_60px_rgba(190,95,138,0.14)] transition-colors duration-300">
         {!authReady ? (
           <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6">
             <img
@@ -709,11 +1015,33 @@ export default function App() {
                 {activeTab === 'inicio' && (
                   <HomeView
                     preferences={preferences}
-                    onStartFocus={() => setFocusOpen(true)}
+                    onStartFocus={handleOpenFocus}
                     onOpenProfile={() => setProfileOpen(true)}
                     onToggleSleepMode={handleToggleSleepMode}
                     onOpenRest={() => handleTabSelect('descanso')}
                     onOpenProgress={() => handleTabSelect('progresso')}
+                    onOpenNewTask={() => {
+                      setEditingTask(null);
+                      setTaskModalOpen(true);
+                    }}
+                    onEditTask={(task) => {
+                      setEditingTask(task);
+                      setTaskModalOpen(true);
+                    }}
+                    onToggleTask={handleToggleTask}
+                    onDeleteTask={handleDeleteTask}
+                    onQuickAddTask={handleSaveTask}
+                    onOpenNewHabit={() => {
+                      setEditingHabit(null);
+                      setHabitModalOpen(true);
+                    }}
+                    onEditHabit={(habit) => {
+                      setEditingHabit(habit);
+                      setHabitModalOpen(true);
+                    }}
+                    onToggleHabitToday={handleToggleHabitToday}
+                    onQuickAddHabit={handleSaveHabit}
+                    onToggleRoutineTask={handleToggleRoutineTask}
                   />
                 )}
 
@@ -729,7 +1057,8 @@ export default function App() {
                     preferences={preferences}
                     onSelectMood={handleSelectMood}
                     onAddGratitudeNote={handleAddGratitudeNote}
-                    onStartFocus={() => setFocusOpen(true)}
+                    onStartFocus={handleOpenFocus}
+                    onToggleTask={handleToggleTask}
                     onOpenProfile={() => setProfileOpen(true)}
                     onReplayOnboarding={handleReplayOnboarding}
                   />
@@ -743,6 +1072,10 @@ export default function App() {
                     onToggleWindDown={handleToggleWindDown}
                     onAddWindDown={handleAddWindDown}
                     onRemoveWindDown={handleRemoveWindDown}
+                    onToggleTomorrowPrep={handleToggleTomorrowPrep}
+                    onAddTomorrowPrep={handleAddTomorrowPrep}
+                    onRemoveTomorrowPrep={handleRemoveTomorrowPrep}
+                    onLogSleepRoutineToday={handleLogSleepRoutineToday}
                     onOpenProfile={() => setProfileOpen(true)}
                   />
                 )}
@@ -750,14 +1083,14 @@ export default function App() {
                 {activeTab === 'progresso' && (
                   <ProgressView
                     preferences={preferences}
-                    onUpdateGoal={handleUpdateGoal}
+                    onUpdateDailyGoals={handleUpdateDailyGoals}
                     onToggleRoutineTask={handleToggleRoutineTask}
                     onUpdateTaskReminder={handleUpdateTaskReminder}
                     onToggleTaskReminderEnabled={handleToggleTaskReminderEnabled}
                     onAddRoutineTask={handleAddRoutineTask}
                     onRemoveRoutineTask={handleRemoveRoutineTask}
                     onResetRoutineDay={handleResetRoutineDay}
-                    onStartFocus={() => setFocusOpen(true)}
+                    onStartFocus={() => handleOpenFocus()}
                     onTestTaskNotification={(task) => void handleTestTaskNotification(task)}
                     onOpenProfile={() => setProfileOpen(true)}
                   />
@@ -779,6 +1112,34 @@ export default function App() {
               open={focusOpen}
               onClose={() => setFocusOpen(false)}
               onCompleteSession={handleCompleteFocusSession}
+              pendingTasks={(preferences.tasks ?? []).filter(
+                (t) => t.date === getTodayKey() && !t.completed
+              )}
+              recentSessions={preferences.focusSessions}
+              initialLabel={focusContext.label}
+              initialTaskId={focusContext.taskId}
+            />
+
+            <TaskSheetModal
+              open={taskModalOpen}
+              editingTask={editingTask}
+              onClose={() => {
+                setTaskModalOpen(false);
+                setEditingTask(null);
+              }}
+              onSave={handleSaveTask}
+              onDelete={handleDeleteTask}
+            />
+
+            <HabitSheetModal
+              open={habitModalOpen}
+              editingHabit={editingHabit}
+              onClose={() => {
+                setHabitModalOpen(false);
+                setEditingHabit(null);
+              }}
+              onSave={handleSaveHabit}
+              onDelete={handleDeleteHabit}
             />
 
             <ProfileModal

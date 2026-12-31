@@ -1,49 +1,71 @@
 import { useEffect, useState } from 'react';
-import { Check, Pause, Play, RotateCcw, X } from 'lucide-react';
+import { Check, History, Minus, Pause, Play, Plus, RotateCcw, X } from 'lucide-react';
+import type { FocusSession, PlannerTask } from '../types/daybb';
 
 interface FocusTimerModalProps {
   open: boolean;
   onClose: () => void;
-  onCompleteSession: (durationMinutes: number, label: string) => void;
+  onCompleteSession: (durationMinutes: number, label: string, linkedTaskId?: string) => void;
+  pendingTasks?: PlannerTask[];
+  recentSessions?: FocusSession[];
+  initialLabel?: string;
+  initialTaskId?: string;
 }
 
 const PRESETS = [15, 25, 45, 60];
 
-export function FocusTimerModal({ open, onClose, onCompleteSession }: FocusTimerModalProps) {
+export function FocusTimerModal({
+  open,
+  onClose,
+  onCompleteSession,
+  pendingTasks = [],
+  recentSessions = [],
+  initialLabel,
+  initialTaskId,
+}: FocusTimerModalProps) {
   const [selectedMinutes, setSelectedMinutes] = useState(25);
   const [secondsLeft, setSecondsLeft] = useState(25 * 60);
   const [running, setRunning] = useState(false);
   const [completed, setCompleted] = useState(false);
   const [label, setLabel] = useState('Foco gentil');
+  const [linkedTaskId, setLinkedTaskId] = useState<string | undefined>(undefined);
+  const [showHistory, setShowHistory] = useState(false);
 
   useEffect(() => {
     if (!open) return;
     setCompleted(false);
     setRunning(false);
+    setShowHistory(false);
     setSecondsLeft(selectedMinutes * 60);
-  }, [open, selectedMinutes]);
+    setLinkedTaskId(initialTaskId);
+    setLabel(initialLabel ?? 'Foco gentil');
+  }, [open, initialLabel, initialTaskId]);
+
+  useEffect(() => {
+    if (!open || running || completed) return;
+    setSecondsLeft(selectedMinutes * 60);
+  }, [selectedMinutes, open, running, completed]);
 
   useEffect(() => {
     if (!open || !running) return;
     const id = window.setInterval(() => {
-      setSecondsLeft((prev) => {
-        if (prev <= 1) {
-          setRunning(false);
-          setCompleted(true);
-          onCompleteSession(selectedMinutes, label.trim() || 'Foco gentil');
-          return 0;
-        }
-        return prev - 1;
-      });
+      setSecondsLeft((prev) => Math.max(0, prev - 1));
     }, 1000);
     return () => window.clearInterval(id);
-  }, [open, running, selectedMinutes, label, onCompleteSession]);
+  }, [open, running]);
+
+  useEffect(() => {
+    if (!open || !running || secondsLeft > 0 || completed) return;
+    setRunning(false);
+    setCompleted(true);
+    onCompleteSession(selectedMinutes, label.trim() || 'Foco gentil', linkedTaskId);
+  }, [open, running, secondsLeft, completed, selectedMinutes, label, linkedTaskId, onCompleteSession]);
 
   if (!open) return null;
 
-  const totalSeconds = selectedMinutes * 60;
-  const progress = 1 - secondsLeft / totalSeconds;
-  const r = 92;
+  const totalSeconds = Math.max(60, selectedMinutes * 60);
+  const progress = Math.min(1, Math.max(0, 1 - secondsLeft / totalSeconds));
+  const r = 86;
   const c = 2 * Math.PI * r;
   const offset = c * (1 - progress);
 
@@ -52,36 +74,76 @@ export function FocusTimerModal({ open, onClose, onCompleteSession }: FocusTimer
 
   return (
     <div className="daybb-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-[#2B1726]/35 p-4 backdrop-blur-sm">
-      <div className="daybb-shell daybb-pop relative flex w-full max-w-[400px] flex-col items-center rounded-[30px] px-6 pb-7 pt-6 shadow-[0_24px_60px_rgba(36,23,36,0.25)]">
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Fechar timer"
-          className="absolute right-4 top-4 flex h-9 w-9 items-center justify-center rounded-full bg-white/80 text-[#5A4858] hover:bg-white"
-        >
-          <X size={19} strokeWidth={2.3} />
-        </button>
+      <div className="daybb-shell daybb-pop relative flex max-h-[92dvh] w-full max-w-[400px] flex-col items-center overflow-y-auto rounded-[30px] px-6 pb-6 pt-5 shadow-[0_24px_60px_rgba(36,23,36,0.25)] daybb-no-scrollbar">
+        <div className="absolute right-4 top-4 flex items-center gap-1.5">
+          {recentSessions.length > 0 && !completed && (
+            <button
+              type="button"
+              onClick={() => setShowHistory((v) => !v)}
+              aria-label="Histórico de foco"
+              className={`flex h-9 w-9 items-center justify-center rounded-full transition-colors ${
+                showHistory ? 'bg-[#FEDFE7] text-[#C85382]' : 'bg-white/80 text-[#5A4858] hover:bg-white'
+              }`}
+            >
+              <History size={17} strokeWidth={2.2} />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Fechar timer"
+            className="flex h-9 w-9 items-center justify-center rounded-full bg-white/80 text-[#5A4858] hover:bg-white"
+          >
+            <X size={19} strokeWidth={2.3} />
+          </button>
+        </div>
 
         <h2 className="text-[20px] font-extrabold tracking-[-0.02em] text-[#241724]">
-          {completed ? 'Muito bem!' : 'Tempo de Foco'}
+          {completed ? 'Muito bem!' : showHistory ? 'Histórico de Foco' : 'Modo Foco'}
         </h2>
-        <p className="mt-1 text-[13.5px] text-[#7C6F7C]">
+        <p className="mt-0.5 text-[13px] text-[#7C6F7C]">
           {completed
-            ? 'Você completou mais uma pausa longe da tela.'
+            ? 'Sessão salva na sua evolução de hoje.'
+            : showHistory
+            ? `${recentSessions.length} ${recentSessions.length === 1 ? 'sessão registrada' : 'sessões registradas'}`
             : 'A Ivi fica aqui torcendo por você'}
         </p>
 
-        {!completed ? (
+        {showHistory && !completed ? (
+          <div className="mt-5 flex w-full flex-col gap-2.5">
+            {recentSessions.slice(0, 10).map((s) => (
+              <div
+                key={s.id}
+                className="flex items-center justify-between rounded-[15px] bg-white px-4 py-3 shadow-[0_2px_10px_rgba(190,95,138,0.08)]"
+              >
+                <div className="min-w-0 pr-2">
+                  <p className="truncate text-[14px] font-bold text-[#241724]">{s.label}</p>
+                  <p className="text-[11.5px] text-[#7C6F7C]">{s.completedAt}</p>
+                </div>
+                <span className="shrink-0 rounded-full bg-[#FFF0F6] px-2.5 py-1 text-[12.5px] font-extrabold text-[#C85382] tabular-nums">
+                  {s.durationMinutes} min
+                </span>
+              </div>
+            ))}
+            <button
+              type="button"
+              onClick={() => setShowHistory(false)}
+              className="daybb-cta mt-2 h-[46px] w-full rounded-[15px] text-[14.5px] font-bold text-white"
+            >
+              Voltar ao timer
+            </button>
+          </div>
+        ) : !completed ? (
           <>
-            {/* Duration presets */}
-            <div className="mt-4 flex gap-2">
+            {/* Duration presets + custom stepper */}
+            <div className="mt-4 flex flex-wrap items-center justify-center gap-1.5">
               {PRESETS.map((m) => (
                 <button
                   key={m}
                   type="button"
                   disabled={running}
                   onClick={() => setSelectedMinutes(m)}
-                  className={`rounded-full px-3.5 py-1.5 text-[13px] font-bold tabular-nums transition-all ${
+                  className={`rounded-full px-3 py-1.5 text-[12.5px] font-bold tabular-nums transition-all ${
                     selectedMinutes === m
                       ? 'bg-[#D05C89] text-white shadow-[0_3px_10px_rgba(208,92,137,0.3)]'
                       : 'bg-white text-[#5C4E5C] disabled:opacity-50'
@@ -90,15 +152,38 @@ export function FocusTimerModal({ open, onClose, onCompleteSession }: FocusTimer
                   {m}m
                 </button>
               ))}
+              <div className="flex items-center gap-1 rounded-full bg-white px-1.5 py-1">
+                <button
+                  type="button"
+                  disabled={running || selectedMinutes <= 5}
+                  onClick={() => setSelectedMinutes((m) => Math.max(5, m - 5))}
+                  aria-label="Diminuir duração"
+                  className="flex h-6 w-6 items-center justify-center rounded-full text-[#C85382] hover:bg-[#FFF0F6] disabled:opacity-40"
+                >
+                  <Minus size={13} strokeWidth={2.6} />
+                </button>
+                <span className="min-w-[34px] text-center text-[12px] font-bold text-[#241724] tabular-nums">
+                  {selectedMinutes}m
+                </span>
+                <button
+                  type="button"
+                  disabled={running || selectedMinutes >= 120}
+                  onClick={() => setSelectedMinutes((m) => Math.min(120, m + 5))}
+                  aria-label="Aumentar duração"
+                  className="flex h-6 w-6 items-center justify-center rounded-full text-[#C85382] hover:bg-[#FFF0F6] disabled:opacity-40"
+                >
+                  <Plus size={13} strokeWidth={2.6} />
+                </button>
+              </div>
             </div>
 
             {/* Ring timer */}
-            <div className="relative mt-6 flex h-[220px] w-[220px] items-center justify-center">
-              <svg className="h-full w-full -rotate-90" viewBox="0 0 220 220">
-                <circle cx="110" cy="110" r={r} fill="#FFFFFF" stroke="#F4DFEA" strokeWidth="12" />
+            <div className="relative mt-5 flex h-[206px] w-[206px] items-center justify-center">
+              <svg className="h-full w-full -rotate-90" viewBox="0 0 206 206">
+                <circle cx="103" cy="103" r={r} fill="#FFFFFF" stroke="#F4DFEA" strokeWidth="12" />
                 <circle
-                  cx="110"
-                  cy="110"
+                  cx="103"
+                  cy="103"
                   r={r}
                   fill="none"
                   stroke="#D05C89"
@@ -113,9 +198,9 @@ export function FocusTimerModal({ open, onClose, onCompleteSession }: FocusTimer
                 <img
                   src={running ? '/assets/ivi/ivi_hearts_happy.png' : '/assets/ivi/ivi_wave_sit.png'}
                   alt="Ivi"
-                  className="h-[68px] w-auto object-contain"
+                  className="h-[62px] w-auto object-contain"
                 />
-                <span className="mt-1 text-[38px] font-extrabold leading-none tracking-[-0.03em] text-[#241724] tabular-nums">
+                <span className="mt-1 text-[36px] font-extrabold leading-none tracking-[-0.03em] text-[#241724] tabular-nums">
                   {mm}:{ss}
                 </span>
               </div>
@@ -127,11 +212,46 @@ export function FocusTimerModal({ open, onClose, onCompleteSession }: FocusTimer
               value={label}
               onChange={(e) => setLabel(e.target.value)}
               placeholder="No que você quer focar?"
-              className="mt-5 h-[44px] w-full rounded-[14px] border border-[#F0DCE6] bg-white px-4 text-center text-[14px] font-medium text-[#241724] outline-none focus:border-[#D05C89]"
+              className="mt-4 h-[44px] w-full rounded-[14px] border border-[#F0DCE6] bg-white px-4 text-center text-[14px] font-medium text-[#241724] outline-none focus:border-[#D05C89]"
             />
 
+            {/* Optional task link */}
+            {pendingTasks.length > 0 && !running && (
+              <div className="mt-2.5 w-full">
+                <p className="mb-1.5 text-center text-[11.5px] font-semibold text-[#7C6F7C]">
+                  Vincular a uma tarefa de hoje (opcional)
+                </p>
+                <div className="flex gap-1.5 overflow-x-auto pb-1 daybb-no-scrollbar">
+                  {pendingTasks.slice(0, 5).map((t) => {
+                    const active = linkedTaskId === t.id;
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => {
+                          if (active) {
+                            setLinkedTaskId(undefined);
+                          } else {
+                            setLinkedTaskId(t.id);
+                            setLabel(t.title);
+                          }
+                        }}
+                        className={`shrink-0 rounded-full px-3 py-1.5 text-[12px] font-semibold transition-all ${
+                          active
+                            ? 'bg-[#FEDFE7] text-[#B94A76] ring-1 ring-[#D05C89]'
+                            : 'bg-white text-[#5C4E5C]'
+                        }`}
+                      >
+                        {t.title.length > 22 ? `${t.title.slice(0, 22)}…` : t.title}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             {/* Controls */}
-            <div className="mt-5 flex w-full items-center gap-3">
+            <div className="mt-4 flex w-full items-center gap-3">
               <button
                 type="button"
                 onClick={() => {
@@ -158,7 +278,7 @@ export function FocusTimerModal({ open, onClose, onCompleteSession }: FocusTimer
                 onClick={() => {
                   setRunning(false);
                   setCompleted(true);
-                  onCompleteSession(selectedMinutes, label.trim() || 'Foco gentil');
+                  onCompleteSession(selectedMinutes, label.trim() || 'Foco gentil', linkedTaskId);
                 }}
                 aria-label="Concluir sessão agora"
                 className="flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-[16px] bg-[#E3F7EB] text-[#2EAE6D] active:scale-95"
@@ -172,17 +292,22 @@ export function FocusTimerModal({ open, onClose, onCompleteSession }: FocusTimer
             <img
               src="/assets/ivi/ivi_peace_stand.png"
               alt="Ivi comemorando"
-              className="h-[190px] w-auto object-contain"
+              className="h-[180px] w-auto object-contain"
             />
-            <p className="mt-3 text-[15px] font-semibold text-[#C85382]">
-              +{selectedMinutes} min registrados no seu progresso!
+            <p className="mt-3 text-center text-[15px] font-semibold text-[#C85382]">
+              +{selectedMinutes} min registrados na sua evolução!
             </p>
+            {linkedTaskId && (
+              <p className="mt-1 text-center text-[12.5px] font-medium text-[#6E5F6E]">
+                A tarefa vinculada também foi marcada como concluída.
+              </p>
+            )}
             <button
               type="button"
               onClick={onClose}
               className="daybb-cta mt-6 h-[52px] w-full rounded-[16px] text-[16px] font-bold text-white"
             >
-              Voltar ao início
+              Continuar meu dia
             </button>
           </div>
         )}

@@ -130,7 +130,7 @@ export function ProfileModal({
       onClick={onClose}
     >
       <div
-        className="daybb-pop max-h-[90dvh] w-full max-w-[430px] overflow-y-auto rounded-t-[28px] bg-[#FFF8FC] px-6 pb-8 pt-4 shadow-[0_-12px_40px_rgba(36,23,36,0.18)] daybb-no-scrollbar sm:rounded-[28px]"
+        className="daybb-pop max-h-[90dvh] w-full max-w-[430px] overflow-y-auto rounded-t-[28px] bg-[#FFF8FC] px-6 pb-[max(28px,env(safe-area-inset-bottom))] pt-4 shadow-[0_-12px_40px_rgba(36,23,36,0.18)] daybb-no-scrollbar sm:rounded-[28px]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-[#E5D4DE] sm:hidden" />

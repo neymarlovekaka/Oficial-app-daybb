@@ -4,6 +4,63 @@ export type HistoryPeriod = 'dia' | 'semana' | 'mes';
 
 export type MoodId = 'bem' | 'focada' | 'cansada' | 'ansiosa';
 
+export type TaskPriority = 'alta' | 'media' | 'baixa';
+
+export type HabitFrequency = 'diario' | 'dias-uteis' | 'fds';
+
+export interface PlannerTask {
+  id: string;
+  title: string;
+  description: string;
+  date: string; // YYYY-MM-DD
+  time?: string; // HH:MM
+  priority: TaskPriority;
+  completed: boolean;
+  completedAt?: string; // ISO string
+  createdAt: string; // ISO string
+}
+
+export interface HabitItem {
+  id: string;
+  title: string;
+  emoji: string;
+  frequency: HabitFrequency;
+  scheduledTime?: string; // HH:MM
+  completedDates: string[]; // YYYY-MM-DD[]
+  createdAt: string; // ISO string
+}
+
+export interface DailyGoals {
+  tasksPerDay: number;
+  habitsPerDay: number;
+  focusMinutesPerDay: number;
+}
+
+export interface SleepLogEntry {
+  bedtime: string;
+  wakeupTime: string;
+  windDownDone: number;
+  windDownTotal: number;
+  loggedAt: string; // ISO string
+}
+
+export interface TomorrowPrepItem {
+  id: string;
+  text: string;
+  completed: boolean;
+}
+
+export interface MoodHistoryEntry {
+  date: string; // YYYY-MM-DD
+  mood: MoodId;
+  updatedAt: string; // ISO string
+}
+
+export interface DailyRoutineSnapshot {
+  routineCompleted: number;
+  routineTotal: number;
+}
+
 export interface DayUsage {
   shortDay: string;   // Dom, Seg, Ter...
   fullDay: string;    // Domingo, Segunda-feira...
@@ -37,6 +94,8 @@ export interface FocusSession {
   durationMinutes: number;
   label: string;
   completedAt: string;
+  date?: string; // YYYY-MM-DD
+  taskId?: string;
 }
 
 export interface WindDownItem {
@@ -79,4 +138,12 @@ export interface UserPreferences {
   gratitudeNotes?: { id: string; text: string; createdAt: string }[];
   routineTasks?: RoutineTask[];
   routineStars?: number;
+  // Backwards-compatible routine organizer fields persisted in existing per-user storage
+  tasks?: PlannerTask[];
+  habits?: HabitItem[];
+  dailyGoals?: DailyGoals;
+  sleepLog?: Record<string, SleepLogEntry>;
+  tomorrowPrep?: TomorrowPrepItem[];
+  moodHistory?: MoodHistoryEntry[];
+  routineHistory?: Record<string, DailyRoutineSnapshot>;
 }

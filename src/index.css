@@ -303,3 +303,246 @@
     animation: none;
   }
 }
+
+/* =========================================================
+   DAYBB Modo Sono — Dark Theme (.daybb-dark)
+   Cozy plum-night palette preserving DAYBB pink identity
+   ========================================================= */
+.daybb-dark {
+  color-scheme: dark;
+}
+
+.daybb-dark .daybb-shell {
+  background: linear-gradient(180deg, #1E1420 0%, #170F19 48%, #130C15 100%);
+  color: #F6E9F1;
+  box-shadow: 0 18px 60px rgba(0, 0, 0, 0.55);
+}
+
+.daybb-dark .daybb-card,
+.daybb-dark .daybb-card-soft {
+  background: #251A28;
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+.daybb-dark .daybb-cta {
+  background: #D05C89;
+  box-shadow: 0 8px 22px rgba(208, 92, 137, 0.35);
+}
+
+.daybb-dark .daybb-nav-glass {
+  background: rgba(38, 28, 42, 0.9);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+
+/* Fade scrim above bottom nav in dark mode */
+.daybb-dark [class*="from-[#FCEFF8]"] {
+  --tw-gradient-from: rgba(19, 12, 21, 0.96) var(--tw-gradient-from-position) !important;
+  --tw-gradient-via: rgba(19, 12, 21, 0.65) var(--tw-gradient-via-position) !important;
+  --tw-gradient-to: rgba(19, 12, 21, 0) var(--tw-gradient-to-position) !important;
+}
+
+/* Primary & muted typography */
+.daybb-dark [class*="text-[#241724]"],
+.daybb-dark [class*="text-[#3A2B3A]"],
+.daybb-dark [class*="text-[#3B2E3B]"],
+.daybb-dark [class*="text-[#423542]"] {
+  color: #F6E9F1 !important;
+}
+
+.daybb-dark [class*="text-[#6E5F6E]"],
+.daybb-dark [class*="text-[#7C6F7C]"],
+.daybb-dark [class*="text-[#7B6D7B]"],
+.daybb-dark [class*="text-[#736573]"],
+.daybb-dark [class*="text-[#6B5461]"],
+.daybb-dark [class*="text-[#6A505E]"],
+.daybb-dark [class*="text-[#6A5C6A]"],
+.daybb-dark [class*="text-[#5C4E5C]"],
+.daybb-dark [class*="text-[#5C515C]"],
+.daybb-dark [class*="text-[#524552]"],
+.daybb-dark [class*="text-[#4D3F4D]"],
+.daybb-dark [class*="text-[#4F404F]"],
+.daybb-dark [class*="text-[#615261]"],
+.daybb-dark [class*="text-[#5A4858]"],
+.daybb-dark [class*="text-[#5B3D4C]"],
+.daybb-dark [class*="text-[#5A3044]"],
+.daybb-dark [class*="text-[#8A7583]"],
+.daybb-dark [class*="text-[#8A7D8A]"],
+.daybb-dark [class*="text-[#8C7080]"],
+.daybb-dark [class*="text-[#8C5B71]"],
+.daybb-dark [class*="text-[#968796]"],
+.daybb-dark [class*="text-[#9B8A98]"],
+.daybb-dark [class*="text-[#7F6F7B]"],
+.daybb-dark [class*="text-[#66616C]"],
+.daybb-dark [class*="text-[#736E79]"],
+.daybb-dark [class*="text-[#5A5461]"],
+.daybb-dark [class*="text-[#6E3650]"],
+.daybb-dark [class*="text-[#6A4A5A]"] {
+  color: #C7B2BF !important;
+}
+
+/* Luminous pink accents for crisp dark-mode contrast */
+.daybb-dark [class*="text-[#C85382]"],
+.daybb-dark [class*="text-[#C85482]"],
+.daybb-dark [class*="text-[#C95282]"],
+.daybb-dark [class*="text-[#B84572]"],
+.daybb-dark [class*="text-[#B94A76]"],
+.daybb-dark [class*="text-[#A35675]"] {
+  color: #F28FB6 !important;
+}
+
+/* Soft tinted inner surfaces */
+.daybb-dark [class*="bg-[#FFF4F8]"],
+.daybb-dark [class*="bg-[#FFF6FA]"],
+.daybb-dark [class*="bg-[#FFF8FB]"],
+.daybb-dark [class*="bg-[#FFF3F8]"],
+.daybb-dark [class*="bg-[#FFF1F6]"],
+.daybb-dark [class*="bg-[#FFF0F6]"],
+.daybb-dark [class*="bg-[#FFF0F5]"],
+.daybb-dark [class*="bg-[#FFF2F6]"],
+.daybb-dark [class*="bg-[#FFFBFD]"] {
+  background-color: #322235 !important;
+}
+
+.daybb-dark [class*="bg-[#FFF8FC]"] {
+  background-color: #211624 !important;
+}
+
+.daybb-dark [class*="bg-[#FEDFE7]"] {
+  background-color: #3E2233 !important;
+}
+
+.daybb-dark [class*="bg-[#FDE8F1]"],
+.daybb-dark [class*="bg-[#FEE3EE]"],
+.daybb-dark [class*="bg-[#FEE8F1]"],
+.daybb-dark [class*="bg-[#FEE4EC]"] {
+  background-color: #422536 !important;
+}
+
+.daybb-dark [class*="bg-[#F8F3F6]"],
+.daybb-dark [class*="bg-[#F9F6F8]"],
+.daybb-dark [class*="bg-[#F8F4F7]"],
+.daybb-dark [class*="bg-[#F5F1F4]"],
+.daybb-dark [class*="bg-[#F5EBF0]"],
+.daybb-dark [class*="bg-[#F3EDF1]"],
+.daybb-dark [class*="bg-[#F3ECF0]"],
+.daybb-dark [class*="bg-[#EEEAEF]"],
+.daybb-dark [class*="bg-[#F7F4F6]"],
+.daybb-dark [class*="bg-[#F8F1F5]"],
+.daybb-dark [class*="bg-[#F8EFF3]"] {
+  background-color: #2E2131 !important;
+}
+
+.daybb-dark [class*="bg-[#E3F7EB]"],
+.daybb-dark [class*="bg-[#E9F6EE]"],
+.daybb-dark [class*="bg-[#EFFAF3]"] {
+  background-color: #1C352A !important;
+}
+
+.daybb-dark [class*="bg-[#FFEEDB]"],
+.daybb-dark [class*="bg-[#FFF2E2]"],
+.daybb-dark [class*="bg-[#FFF3DC]"],
+.daybb-dark [class*="bg-[#FFF4DC]"],
+.daybb-dark [class*="bg-[#FFF5E8]"],
+.daybb-dark [class*="bg-[#FFF4EB]"] {
+  background-color: #3A2A1E !important;
+}
+
+.daybb-dark [class*="bg-[#F1ECFA]"] {
+  background-color: #2D2340 !important;
+}
+
+/* White pill/button/icon chips inside dark mode (keep switch thumbs crisp white) */
+.daybb-dark button[class*="bg-white"]:not([role="switch"]),
+.daybb-dark div[class*="bg-white"],
+.daybb-dark span[class*="bg-white"]:not(.rounded-full.shadow-sm),
+.daybb-dark input[class*="bg-white"],
+.daybb-dark textarea[class*="bg-white"] {
+  background-color: #322436 !important;
+}
+
+/* Active BottomNav pill inside dark mode */
+.daybb-dark nav > div > div > div[class*="from-[#FFFFFF]"] {
+  background: linear-gradient(180deg, rgba(84, 52, 74, 0.96) 0%, rgba(64, 38, 56, 0.96) 100%) !important;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.14) !important;
+  --tw-ring-color: rgba(240, 143, 182, 0.4) !important;
+}
+
+/* Borders & dividers */
+.daybb-dark [class*="border-[#F0DCE6]"],
+.daybb-dark [class*="border-[#F0E9EE]"],
+.daybb-dark [class*="border-[#EFE8ED]"],
+.daybb-dark [class*="border-[#EAE2E8]"],
+.daybb-dark [class*="border-[#F1E6EC]"],
+.daybb-dark [class*="border-[#E6DCE2]"],
+.daybb-dark [class*="border-[#E4CBD7]"],
+.daybb-dark [class*="border-[#D7C6CF]"],
+.daybb-dark [class*="border-[#F7EAF0]"],
+.daybb-dark [class*="border-[#F0C2D5]"],
+.daybb-dark [class*="border-[#F6CADB]"] {
+  border-color: #46334A !important;
+}
+
+.daybb-dark input,
+.daybb-dark textarea {
+  color: #F6E9F1 !important;
+}
+
+.daybb-dark input::placeholder,
+.daybb-dark textarea::placeholder {
+  color: #9A8494 !important;
+}
+
+.daybb-dark [class*="bg-white/55"] {
+  background-color: rgba(255, 255, 255, 0.08) !important;
+}
+
+.daybb-dark [class*="bg-white/80"],
+.daybb-dark [class*="bg-white/85"],
+.daybb-dark [class*="bg-white/90"] {
+  background-color: rgba(50, 36, 54, 0.92) !important;
+}
+
+.daybb-dark [class*="bg-[#D9C7D0]"] {
+  background-color: #4C3A50 !important;
+}
+
+.daybb-dark [class*="text-[#2C7F54]"],
+.daybb-dark [class*="text-[#2E7D52]"] {
+  color: #72DBA0 !important;
+}
+
+.daybb-dark [class*="text-[#B56D0B]"],
+.daybb-dark [class*="text-[#C96B16]"],
+.daybb-dark [class*="text-[#C86F1A]"],
+.daybb-dark [class*="text-[#C97B0E]"],
+.daybb-dark [class*="text-[#D56E25]"] {
+  color: #FBBF59 !important;
+}
+
+.daybb-dark [class*="stroke-[#F3E6EC]"],
+.daybb-dark [class*="stroke-[#F4E6EC]"],
+.daybb-dark [class*="stroke-[#EFE9EE]"],
+.daybb-dark [class*="stroke-[#F4DFEA]"] {
+  stroke: #3C2B40 !important;
+}
+
+.daybb-dark [class*="bg-gradient-to-br"][class*="from-[#FDE2EE]"] {
+  background: linear-gradient(135deg, #4B2A40 0%, #6B3654 100%) !important;
+}
+
+.daybb-dark svg circle[fill="#FFFFFF"] {
+  fill: #251A28 !important;
+}
+
+.daybb-dark [class*="ring-[#241724]"] {
+  --tw-ring-color: #F6E9F1 !important;
+}
+
+.daybb-dark [class*="text-[#D84F82]"] {
+  color: #F28FB6 !important;
+}
+
+.daybb-dark [class*="bg-[#D84F82]"] {
+  background-color: #F28FB6 !important;
+}
+

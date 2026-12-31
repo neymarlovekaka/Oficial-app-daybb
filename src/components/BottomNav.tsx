@@ -24,6 +24,10 @@ export function BottomNav({ activeTab, onSelect }: BottomNavProps) {
 
   return (
     <div className="pointer-events-none absolute inset-x-0 bottom-0 z-40 px-4 pb-[max(12px,env(safe-area-inset-bottom))]">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 bottom-0 -top-6 bg-gradient-to-t from-[#FCEFF8]/95 via-[#FCEFF8]/60 to-transparent"
+      />
       <nav
         aria-label="Navegação principal"
         className="daybb-nav-glass pointer-events-auto relative grid h-[68px] grid-cols-5 items-center rounded-[28px] px-2"
@@ -67,11 +71,11 @@ export function BottomNav({ activeTab, onSelect }: BottomNavProps) {
             />
           </span>
           <span
-            className={`text-[10.5px] font-semibold leading-tight tracking-tight transition-colors duration-300 ${
+            className={`whitespace-nowrap text-[10.5px] font-semibold leading-tight tracking-tight transition-colors duration-300 ${
               isHome ? 'text-[#D84F82]' : 'text-[#66616C]'
             }`}
           >
-            Início
+            Meu Dia
           </span>
         </button>
 
@@ -92,11 +96,11 @@ export function BottomNav({ activeTab, onSelect }: BottomNavProps) {
             />
           </span>
           <span
-            className={`text-[10.5px] font-semibold leading-tight tracking-tight transition-colors duration-300 ${
+            className={`whitespace-nowrap text-[10.5px] font-semibold leading-tight tracking-tight transition-colors duration-300 ${
               isHistory ? 'text-[#D84F82]' : 'text-[#66616C]'
             }`}
           >
-            Histórico
+            Evolução
           </span>
         </button>
 
