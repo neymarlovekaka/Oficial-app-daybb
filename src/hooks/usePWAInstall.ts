@@ -55,9 +55,14 @@ export function initPWACapture() {
 
   // Register Service Worker early so Chromium qualifies the app for 1-tap install immediately
   if ('serviceWorker' in navigator && window.isSecureContext) {
-    void navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {
-      // Ignore SW registration errors in restricted iframe/dev contexts
-    });
+    void navigator.serviceWorker
+      .register('/sw.js', { scope: '/', updateViaCache: 'none' })
+      .then((reg) => {
+        void reg.update().catch(() => {});
+      })
+      .catch(() => {
+        // Ignore SW registration errors in restricted iframe/dev contexts
+      });
   }
 }
 

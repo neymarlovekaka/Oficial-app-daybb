@@ -1067,3 +1067,92 @@ export function formatPointsPt(points: number): string {
   return Math.max(0, Math.round(points)).toLocaleString('pt-BR');
 }
 
+export interface DayRolloverResult {
+  prefs: UserPreferences;
+  rolledOver: boolean;
+  previousDate?: string;
+}
+
+/**
+ * Transitions the user's daily checklists (Trilha, Ritual noturno, Preparação para amanhã)
+ * to a brand new calendar day while keeping 100% of past history and lifetime points intact.
+ */
+export function rolloverNewDay(
+  prefs: UserPreferences,
+  todayKey = getTodayKey()
+): DayRolloverResult {
+  const prevMarker = prefs.lastActiveDate;
+
+  // Already rolled over for today
+  if (prevMarker === todayKey) {
+    return { prefs, rolledOver: false };
+  }
+
+  const routineTasks = prefs.routineTasks ?? [];
+  const hasCompletedRoutine = routineTasks.some((t) => t.completed);
+  const hasCompletedWindDown = (prefs.windDown ?? []).some((w) => w.completed);
+  const hasCompletedTomorrowPrep = (prefs.tomorrowPrep ?? []).some((p) => p.completed);
+
+  // Infer previous date for legacy accounts saved before lastActiveDate existed
+  let inferredPrevDate: string | undefined = prevMarker && prevMarker < todayKey ? prevMarker : undefined;
+  if (!inferredPrevDate && !prevMarker) {
+    const historyDates = Object.keys(prefs.routineHistory ?? {})
+      .filter((k) => /^\d{4}-\d{2}-\d{2}$/.test(k) && k < todayKey)
+      .sort();
+    const hasTodayHistory = Boolean(prefs.routineHistory?.[todayKey]?.routineCompleted);
+    if (historyDates.length > 0 && !hasTodayHistory) {
+      inferredPrevDate = historyDates[historyDates.length - 1];
+    } else if (hasCompletedRoutine && !hasTodayHistory) {
+      // Check if any task/habit/sleep/focus proves activity happened before today
+      const priorDates = new Set<string>();
+      (prefs.tasks ?? []).forEach((t) => t.date < todayKey && priorDates.add(t.date));
+      (prefs.habits ?? []).forEach((h) =>
+        h.completedDates.forEach((d) => d < todayKey && priorDates.add(d))
+      );
+      Object.keys(prefs.sleepLog ?? {}).forEach((d) => d < todayKey && priorDates.add(d));
+      (prefs.focusSessions ?? []).forEach((s) => {
+        if (s.date && s.date < todayKey) priorDates.add(s.date);
+      });
+      if (priorDates.size > 0) {
+        inferredPrevDate = Array.from(priorDates).sort().pop();
+      }
+    }
+  }
+
+  // First time seeing this account on today's date with no prior-day evidence: just stamp marker
+  if (!inferredPrevDate) {
+    return {
+      prefs: { ...prefs, lastActiveDate: todayKey },
+      rolledOver: false,
+    };
+  }
+
+  // Archive previous day's routine completion BEFORE resetting checkmarks for the new day
+  const updatedHistory = { ...(prefs.routineHistory ?? {}) };
+  if (routineTasks.length > 0 && hasCompletedRoutine) {
+    const prevDone = routineTasks.filter((t) => t.completed).length;
+    const existing = updatedHistory[inferredPrevDate];
+    updatedHistory[inferredPrevDate] = {
+      routineCompleted: Math.max(existing?.routineCompleted ?? 0, prevDone),
+      routineTotal: Math.max(existing?.routineTotal ?? 0, routineTasks.length),
+    };
+  }
+
+  const nextPrefs: UserPreferences = {
+    ...prefs,
+    lastActiveDate: todayKey,
+    routineHistory: updatedHistory,
+    routineTasks: routineTasks.map((t) => ({ ...t, completed: false })),
+    windDown: (prefs.windDown ?? []).map((w) => ({ ...w, completed: false })),
+    tomorrowPrep: (prefs.tomorrowPrep ?? []).map((p) => ({ ...p, completed: false })),
+  };
+
+  const didResetSomething = hasCompletedRoutine || hasCompletedWindDown || hasCompletedTomorrowPrep;
+  return {
+    prefs: nextPrefs,
+    rolledOver: didResetSomething,
+    previousDate: inferredPrevDate,
+  };
+}
+
+

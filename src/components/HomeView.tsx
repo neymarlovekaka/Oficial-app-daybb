@@ -29,6 +29,8 @@ import { getUserAvatarSrc } from '../utils/profileUtils';
 
 interface HomeViewProps {
   preferences: UserPreferences;
+  todayKey?: string;
+  remotePoints?: number | null;
   onStartFocus: (initialLabel?: string, initialTaskId?: string) => void;
   onOpenProfile: () => void;
   onToggleSleepMode: () => void;
@@ -62,6 +64,8 @@ type TodayTab = 'tarefas' | 'habitos' | 'agenda';
 
 export function HomeView({
   preferences,
+  todayKey: todayKeyProp,
+  remotePoints,
   onStartFocus,
   onOpenProfile,
   onToggleSleepMode,
@@ -82,10 +86,11 @@ export function HomeView({
   const [todayTab, setTodayTab] = useState<TodayTab>('tarefas');
   const [quickTaskTitle, setQuickTaskTitle] = useState('');
 
-  const todayKey = getTodayKey();
+  const todayKey = todayKeyProp ?? getTodayKey();
   const snap = useMemo(() => getDaySnapshot(preferences, todayKey), [preferences, todayKey]);
   const streak = useMemo(() => getGlobalStreak(preferences, todayKey), [preferences, todayKey]);
   const score = useMemo(() => getUserScoreBreakdown(preferences), [preferences]);
+  const displayPoints = Math.max(score.totalPoints, remotePoints ?? 0);
   const iviMsg = useMemo(() => getIviContextualMessage(preferences), [preferences]);
   const timeline = useMemo(() => getTodayTimeline(preferences, todayKey), [preferences, todayKey]);
 
@@ -161,14 +166,14 @@ export function HomeView({
         <button
           type="button"
           onClick={onOpenRanking ?? onOpenProgress}
-          aria-label={`Ver ranking (${formatPointsPt(score.totalPoints)} pontos)`}
+          aria-label={`Ver ranking (${formatPointsPt(displayPoints)} pontos)`}
           className="flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-white px-2.5 shadow-[0_3px_12px_rgba(190,95,138,0.1)] transition-transform active:scale-95"
         >
           <Trophy size={14} strokeWidth={2.3} className="text-[#D49100]" />
           <span className="text-[12px] font-extrabold text-[#241724] tabular-nums">
-            {score.totalPoints >= 1000
-              ? `${(score.totalPoints / 1000).toFixed(1).replace('.0', '')}k`
-              : score.totalPoints}
+            {displayPoints >= 1000
+              ? `${(displayPoints / 1000).toFixed(1).replace('.0', '')}k`
+              : displayPoints}
           </span>
           {streak > 0 && (
             <span className="inline-flex items-center gap-0.5 border-l border-[#EFE8ED] pl-1.5 text-[11.5px] font-bold text-[#D56E25] tabular-nums">
@@ -323,7 +328,7 @@ export function HomeView({
                         aria-label={task.completed ? `Desmarcar ${task.title}` : `Concluir ${task.title}`}
                         className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full transition-colors ${
                           task.completed
-                            ? 'bg-[#D05C89] text-white'
+                            ? 'daybb-pop-check bg-[#D05C89] text-white'
                             : 'border-2 border-[#D7C6CF] bg-white'
                         }`}
                       >
@@ -425,7 +430,7 @@ export function HomeView({
                       >
                         <span
                           className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-[12px] transition-colors ${
-                            done ? 'bg-[#D05C89] text-white' : 'bg-white shadow-sm'
+                            done ? 'daybb-pop-check bg-[#D05C89] text-white' : 'bg-white shadow-sm'
                           }`}
                         >
                           {done ? <Check size={16} strokeWidth={3} /> : <DaybbIcon emoji={habit.emoji} size={20} />}

@@ -345,15 +345,63 @@ export function loadLocalDeviceRankings(
  * Upserts the signed-in user's score + editable profile (username, bio, avatar) to Supabase.
  * Automatically falls back to the base columns if the user hasn't run the updated SQL yet.
  */
+const LAST_SYNCED_LOCAL_PTS_PREFIX = 'daybb_last_synced_local_pts_v1_';
+
+function readLastSyncedLocalPoints(userId: string): number {
+  try {
+    const raw = window.localStorage.getItem(`${LAST_SYNCED_LOCAL_PTS_PREFIX}${userId}`);
+    const n = Number(raw);
+    return Number.isFinite(n) && n >= 0 ? Math.round(n) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function writeLastSyncedLocalPoints(userId: string, points: number): void {
+  try {
+    window.localStorage.setItem(
+      `${LAST_SYNCED_LOCAL_PTS_PREFIX}${userId}`,
+      String(Math.max(0, Math.round(points)))
+    );
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+/**
+ * Fetches the signed-in user's own cumulative ranking points from Supabase (read-only).
+ */
+export async function fetchUserRankingPoints(userId: string | null | undefined): Promise<number | null> {
+  if (!supabase || !userId) return null;
+  try {
+    const { data, error } = await supabase
+      .from('daybb_rankings')
+      .select('points')
+      .eq('user_id', userId)
+      .maybeSingle();
+    if (error || !data) return null;
+    const pts = Number((data as { points?: number }).points);
+    return Number.isFinite(pts) && pts >= 0 ? Math.round(pts) : 0;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Upserts the signed-in user's score + editable profile (username, bio, avatar) to Supabase.
+ * Protects the user's cumulative lifetime journey score so switching devices, clearing cache,
+ * or rolling over to a new day NEVER wipes out or resets earned points in the ranking.
+ */
 export async function syncUserRankingScore(
   user: User | null,
   profile: string | RankingProfileMeta,
   breakdown: ScoreBreakdown,
-  options?: { explicitProfile?: boolean }
+  options?: { explicitProfile?: boolean; allowDecrease?: boolean }
 ): Promise<{
   ok: boolean;
   needsTableSetup?: boolean;
   preservedRemoteScore?: boolean;
+  effectivePoints?: number;
   error?: string;
 }> {
   if (!supabase || !user) {
@@ -364,28 +412,68 @@ export async function syncUserRankingScore(
     typeof profile === 'string' ? { displayName: profile } : profile;
 
   const localPoints = Math.max(0, Math.round(breakdown.totalPoints));
+  const localStats = {
+    streak: Math.max(0, Math.round(breakdown.bestStreak)),
+    tasks_completed: Math.max(0, Math.round(breakdown.countedTasks)),
+    habits_completed: Math.max(0, Math.round(breakdown.countedHabits)),
+    focus_minutes: Math.max(0, Math.round(breakdown.countedFocusMinutes)),
+    sleep_nights: Math.max(0, Math.round(breakdown.sleepNights)),
+  };
 
-  // Protect existing Supabase points from being wiped out to 0 by a fresh browser/origin
-  // where localStorage is empty (e.g., switching from Vercel to preview or clearing cache).
+  let targetPoints = localPoints;
+  let targetStats = { ...localStats };
   let skipScoreOverwrite = false;
-  if (localPoints === 0) {
+
+  // Check remote cumulative journey row before writing so we never lose prior days' progress
+  if (!options?.allowDecrease) {
     try {
       const { data: existingRow } = await supabase
         .from('daybb_rankings')
-        .select('points')
+        .select('points, streak, tasks_completed, habits_completed, focus_minutes, sleep_nights')
         .eq('user_id', user.id)
         .maybeSingle();
-      const remotePoints = Number((existingRow as { points?: number } | null)?.points ?? 0);
-      if (remotePoints > 0) {
-        skipScoreOverwrite = true;
+
+      if (existingRow) {
+        const remote = existingRow as Record<string, unknown>;
+        const remotePoints = Math.max(0, Number(remote.points) || 0);
+        const remoteStreak = Math.max(0, Number(remote.streak) || 0);
+        const remoteTasks = Math.max(0, Number(remote.tasks_completed) || 0);
+        const remoteHabits = Math.max(0, Number(remote.habits_completed) || 0);
+        const remoteFocus = Math.max(0, Number(remote.focus_minutes) || 0);
+        const remoteSleep = Math.max(0, Number(remote.sleep_nights) || 0);
+
+        if (remotePoints > localPoints) {
+          const prevLocalSynced = readLastSyncedLocalPoints(user.id);
+          const newlyEarnedDelta = Math.max(0, localPoints - prevLocalSynced);
+
+          if (newlyEarnedDelta > 0) {
+            // Preserve prior journey points AND add any newly earned points from this session
+            targetPoints = remotePoints + newlyEarnedDelta;
+            targetStats = {
+              streak: Math.max(remoteStreak, localStats.streak),
+              tasks_completed: Math.max(remoteTasks, localStats.tasks_completed),
+              habits_completed: Math.max(remoteHabits, localStats.habits_completed),
+              focus_minutes: Math.max(remoteFocus, localStats.focus_minutes),
+              sleep_nights: Math.max(remoteSleep, localStats.sleep_nights),
+            };
+          } else {
+            // Nothing new earned locally on this device — keep Supabase score completely untouched
+            skipScoreOverwrite = true;
+            targetPoints = remotePoints;
+          }
+        }
       }
     } catch {
-      // If lookup fails, continue safely
+      // If lookup fails, continue safely without wiping remote points when local is 0
+      if (localPoints === 0) {
+        skipScoreOverwrite = true;
+      }
     }
   }
 
   if (skipScoreOverwrite && !options?.explicitProfile) {
-    return { ok: true, preservedRemoteScore: true };
+    writeLastSyncedLocalPoints(user.id, localPoints);
+    return { ok: true, preservedRemoteScore: true, effectivePoints: targetPoints };
   }
 
   const basePayload: Record<string, unknown> = {
@@ -394,12 +482,12 @@ export async function syncUserRankingScore(
   };
 
   if (!skipScoreOverwrite) {
-    basePayload.points = localPoints;
-    basePayload.streak = Math.max(0, Math.round(breakdown.bestStreak));
-    basePayload.tasks_completed = Math.max(0, Math.round(breakdown.countedTasks));
-    basePayload.habits_completed = Math.max(0, Math.round(breakdown.countedHabits));
-    basePayload.focus_minutes = Math.max(0, Math.round(breakdown.countedFocusMinutes));
-    basePayload.sleep_nights = Math.max(0, Math.round(breakdown.sleepNights));
+    basePayload.points = targetPoints;
+    basePayload.streak = targetStats.streak;
+    basePayload.tasks_completed = targetStats.tasks_completed;
+    basePayload.habits_completed = targetStats.habits_completed;
+    basePayload.focus_minutes = targetStats.focus_minutes;
+    basePayload.sleep_nights = targetStats.sleep_nights;
   }
 
   const extendedPayload: Record<string, unknown> = { ...basePayload };
@@ -414,7 +502,7 @@ export async function syncUserRankingScore(
   }
 
   if (!skipScoreOverwrite) {
-    recordLocalReached100k(user.id, breakdown.totalPoints);
+    recordLocalReached100k(user.id, targetPoints);
   }
 
   let { error } = await supabase
@@ -435,7 +523,8 @@ export async function syncUserRankingScore(
     return { ok: false, error: error.message };
   }
 
-  return { ok: true, preservedRemoteScore: skipScoreOverwrite };
+  writeLastSyncedLocalPoints(user.id, localPoints);
+  return { ok: true, preservedRemoteScore: skipScoreOverwrite, effectivePoints: targetPoints };
 }
 
 /**

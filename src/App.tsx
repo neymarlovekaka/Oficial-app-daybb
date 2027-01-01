@@ -17,8 +17,12 @@ import { ProgressView, type ProgressSubTab } from './components/ProgressView';
 import { PWAInstallPromptModal } from './components/PWAInstallPromptModal';
 import { RestView } from './components/RestView';
 import { TaskSheetModal } from './components/TaskSheetModal';
+import {
+  CelebrationBurst,
+  type CelebrationPayload,
+} from './components/CelebrationBurst';
 import { DEFAULT_PREFERENCES } from './data/daybbData';
-import { syncUserRankingScore } from './lib/ranking';
+import { fetchUserRankingPoints, syncUserRankingScore } from './lib/ranking';
 import {
   getDisplayNameFromUser,
   shouldShowOnboardingForUser,
@@ -39,6 +43,7 @@ import {
   SCORE_RULES,
   getTodayKey,
   getUserScoreBreakdown,
+  rolloverNewDay,
   syncRoutineHistoryEntry,
   updateMoodHistory,
 } from './utils/routineStore';
@@ -46,6 +51,12 @@ import {
   playGentleChime,
   requestBrowserNotificationPermission,
 } from './utils/notifications';
+import {
+  playCheckSound,
+  playMilestoneSound,
+  playNewDaySound,
+  playUncheckSound,
+} from './utils/soundEffects';
 import {
   deleteServerReminder,
   registerServiceWorker,
@@ -112,7 +123,7 @@ function buildFreshZeroPreferences(user: User, keep?: Partial<UserPreferences> |
   };
 }
 
-function loadPreferencesForUser(user: User): UserPreferences {
+function loadPreferencesForUser(user: User): { prefs: UserPreferences; rolledOver: boolean } {
   const v2Key = getStorageKey(user.id);
   const storedV2 = readJsonStorage(v2Key);
 
@@ -122,7 +133,7 @@ function loadPreferencesForUser(user: User): UserPreferences {
       typeof user.user_metadata?.username === 'string' ? user.user_metadata.username : undefined;
     const metaBio =
       typeof user.user_metadata?.bio === 'string' ? user.user_metadata.bio : undefined;
-    return {
+    const merged: UserPreferences = {
       ...DEFAULT_PREFERENCES,
       ...storedV2,
       onboardingComplete: !showOnboarding,
@@ -130,12 +141,17 @@ function loadPreferencesForUser(user: User): UserPreferences {
       username: storedV2.username ?? metaUsername,
       bio: storedV2.bio ?? metaBio,
     };
+    const { prefs: rolled, rolledOver } = rolloverNewDay(merged, getTodayKey());
+    return { prefs: rolled, rolledOver };
   }
 
   // One-time clean reset for accounts that had old v1 seeded metrics
   const legacyKey = getLegacyStorageKey(user.id);
   const storedLegacy = readJsonStorage(legacyKey);
-  const fresh = buildFreshZeroPreferences(user, storedLegacy);
+  const fresh: UserPreferences = {
+    ...buildFreshZeroPreferences(user, storedLegacy),
+    lastActiveDate: getTodayKey(),
+  };
 
   try {
     window.localStorage.setItem(v2Key, JSON.stringify(fresh));
@@ -145,7 +161,7 @@ function loadPreferencesForUser(user: User): UserPreferences {
     // Ignore storage quota errors
   }
 
-  return fresh;
+  return { prefs: fresh, rolledOver: false };
 }
 
 function getInitialAuthMode(): AuthMode {
@@ -179,14 +195,31 @@ export default function App() {
   const [pushSyncState, setPushSyncState] = useState<PushSyncResult['code'] | 'idle' | 'syncing'>('idle');
   const [pushFeedback, setPushFeedback] = useState<string | null>(null);
   const [serverReminders, setServerReminders] = useState<ServerReminder[]>([]);
+  const [currentDayKey, setCurrentDayKey] = useState<string>(() => getTodayKey());
+  const [remoteRankingPoints, setRemoteRankingPoints] = useState<number | null>(null);
+  const [celebration, setCelebration] = useState<CelebrationPayload | null>(null);
+  const celebrationSeqRef = useRef(0);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const lastAuthUserIdRef = useRef<string | null>(null);
+
+  const soundEnabled = preferences.notificationSoundEnabled ?? true;
+
+  const triggerCelebration = useCallback(
+    (label: string, tone: CelebrationPayload['tone'] = 'check') => {
+      celebrationSeqRef.current += 1;
+      setCelebration({ id: celebrationSeqRef.current, label, tone });
+      if (tone === 'milestone') playMilestoneSound(soundEnabled);
+      else if (tone === 'newday') playNewDaySound(soundEnabled);
+      else playCheckSound(soundEnabled);
+    },
+    [soundEnabled]
+  );
 
   const scrollToTop = useCallback((behavior: ScrollBehavior = 'smooth') => {
     scrollContainerRef.current?.scrollTo({ top: 0, behavior });
   }, []);
 
-  // Listen to Supabase Auth session & apply per-user onboarding state
+  // Listen to Supabase Auth session & apply per-user onboarding state + daily rollover
   useEffect(() => {
     if (!supabase) {
       setAuthReady(true);
@@ -210,11 +243,30 @@ export default function App() {
         }
         // Only reload preferences & reset tab when switching accounts (never on TOKEN_REFRESHED)
         if (prevId !== nextId) {
-          setPreferences(loadPreferencesForUser(user));
+          const { prefs: loaded, rolledOver } = loadPreferencesForUser(user);
+          setPreferences(loaded);
+          setCurrentDayKey(getTodayKey());
           setActiveTab('inicio');
+          if (rolledOver) {
+            window.setTimeout(() => {
+              celebrationSeqRef.current += 1;
+              setCelebration({
+                id: celebrationSeqRef.current,
+                label: 'Novo dia! Sua evolução de ontem está salva',
+                tone: 'newday',
+              });
+            }, 600);
+          }
+          // Load lifetime ranking score from Supabase so header & ranking never flash 0
+          void fetchUserRankingPoints(user.id).then((pts) => {
+            if (active && pts !== null) {
+              setRemoteRankingPoints(pts);
+            }
+          });
         }
       } else {
         setPreferences(DEFAULT_PREFERENCES);
+        setRemoteRankingPoints(null);
         setProfileOpen(false);
         setFocusOpen(false);
       }
@@ -236,6 +288,44 @@ export default function App() {
       subscription.unsubscribe();
     };
   }, []);
+
+  // Automatically detect midnight / new calendar day even when PWA stays open overnight
+  useEffect(() => {
+    const checkDayRollover = () => {
+      const realToday = getTodayKey();
+      setCurrentDayKey((prevDay) => (prevDay === realToday ? prevDay : realToday));
+      setPreferences((prev) => {
+        if (!authUser) return prev;
+        const { prefs: next, rolledOver } = rolloverNewDay(prev, realToday);
+        if (rolledOver) {
+          celebrationSeqRef.current += 1;
+          setCelebration({
+            id: celebrationSeqRef.current,
+            label: 'Novo dia! Sua evolução de ontem está salva',
+            tone: 'newday',
+          });
+          playNewDaySound(prev.notificationSoundEnabled ?? true);
+        }
+        return next === prev ? prev : next;
+      });
+    };
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        checkDayRollover();
+      }
+    };
+
+    window.addEventListener('focus', checkDayRollover);
+    document.addEventListener('visibilitychange', handleVisibility);
+    const intervalId = window.setInterval(checkDayRollover, 30_000);
+
+    return () => {
+      window.removeEventListener('focus', checkDayRollover);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.clearInterval(intervalId);
+    };
+  }, [authUser]);
 
   // Persist preferences strictly scoped to the authenticated user
   useEffect(() => {
@@ -261,7 +351,11 @@ export default function App() {
           avatarUrl: preferences.avatarUrl,
         },
         breakdown
-      );
+      ).then((res) => {
+        if (typeof res.effectivePoints === 'number') {
+          setRemoteRankingPoints(res.effectivePoints);
+        }
+      });
     }, 900);
     return () => window.clearTimeout(timer);
   }, [
@@ -542,6 +636,8 @@ export default function App() {
     completedFocusIds.forEach((id) => {
       void updateServerReminder(id, { completed: true, clearSnooze: true });
     });
+
+    triggerCelebration(`Foco concluído! +${safeMinutes * SCORE_RULES.focusPointsPerMinute} pts`, 'milestone');
   };
 
   const handleSaveTask = (data: {
@@ -591,18 +687,31 @@ export default function App() {
   };
 
   const handleToggleTask = (id: string) => {
-    setPreferences((prev) => ({
-      ...prev,
-      tasks: (prev.tasks ?? []).map((t) =>
-        t.id === id
-          ? {
-              ...t,
-              completed: !t.completed,
-              completedAt: !t.completed ? new Date().toISOString() : undefined,
-            }
-          : t
-      ),
-    }));
+    let becameCompleted = false;
+    let allTodayDone = false;
+    setPreferences((prev) => {
+      const todayKey = getTodayKey();
+      const updated = (prev.tasks ?? []).map((t) => {
+        if (t.id !== id) return t;
+        becameCompleted = !t.completed;
+        return {
+          ...t,
+          completed: !t.completed,
+          completedAt: !t.completed ? new Date().toISOString() : undefined,
+        };
+      });
+      const todayTasks = updated.filter((t) => t.date === todayKey);
+      allTodayDone = becameCompleted && todayTasks.length > 0 && todayTasks.every((t) => t.completed);
+      return { ...prev, tasks: updated };
+    });
+    if (becameCompleted) {
+      triggerCelebration(
+        allTodayDone ? `Todas as tarefas de hoje! +${SCORE_RULES.taskPoints} pts` : `+${SCORE_RULES.taskPoints} pts`,
+        allTodayDone ? 'milestone' : 'check'
+      );
+    } else {
+      playUncheckSound(soundEnabled);
+    }
   };
 
   const handleDeleteTask = (id: string) => {
@@ -657,11 +766,13 @@ export default function App() {
 
   const handleToggleHabitToday = (id: string) => {
     const todayKey = getTodayKey();
+    let becameCompleted = false;
     setPreferences((prev) => ({
       ...prev,
       habits: (prev.habits ?? []).map((h) => {
         if (h.id !== id) return h;
         const done = h.completedDates.includes(todayKey);
+        becameCompleted = !done;
         return {
           ...h,
           completedDates: done
@@ -670,6 +781,11 @@ export default function App() {
         };
       }),
     }));
+    if (becameCompleted) {
+      triggerCelebration(`Hábito feito! +${SCORE_RULES.habitPoints} pts`, 'check');
+    } else {
+      playUncheckSound(soundEnabled);
+    }
   };
 
   const handleDeleteHabit = (id: string) => {
@@ -767,6 +883,7 @@ export default function App() {
         },
       },
     }));
+    triggerCelebration(`Noite registrada! +${SCORE_RULES.sleepPoints} pts`, 'milestone');
   };
 
   const handleAddGratitudeNote = (text: string) => {
@@ -788,6 +905,8 @@ export default function App() {
 
   const handleToggleRoutineTask = (id: string) => {
     let nextCompletedState: boolean | null = null;
+    let earnedStars = 0;
+    let trailComplete = false;
     setPreferences((prev) => {
       const list = prev.routineTasks ?? DEFAULT_PREFERENCES.routineTasks ?? [];
       let starDelta = 0;
@@ -796,8 +915,10 @@ export default function App() {
         const nextCompleted = !t.completed;
         nextCompletedState = nextCompleted;
         starDelta = nextCompleted ? t.stars : -t.stars;
+        if (nextCompleted) earnedStars = t.stars;
         return { ...t, completed: nextCompleted };
       });
+      trailComplete = nextCompletedState === true && updated.length > 0 && updated.every((t) => t.completed);
       return {
         ...prev,
         routineTasks: updated,
@@ -806,6 +927,14 @@ export default function App() {
       };
     });
     if (nextCompletedState !== null) {
+      if (nextCompletedState) {
+        triggerCelebration(
+          trailComplete ? 'Trilha do dia completa!' : `+${earnedStars} ⭐ na trilha`,
+          trailComplete ? 'milestone' : 'check'
+        );
+      } else {
+        playUncheckSound(soundEnabled);
+      }
       void updateServerReminder(id, {
         completed: nextCompletedState,
         ...(nextCompletedState ? { clearSnooze: true } : {}),
@@ -1103,6 +1232,8 @@ export default function App() {
                 {activeTab === 'inicio' && (
                   <HomeView
                     preferences={preferences}
+                    todayKey={currentDayKey}
+                    remotePoints={remoteRankingPoints}
                     onStartFocus={handleOpenFocus}
                     onOpenProfile={() => setProfileOpen(true)}
                     onToggleSleepMode={handleToggleSleepMode}
@@ -1196,6 +1327,8 @@ export default function App() {
                 </div>
               </div>
             </div>
+
+            <CelebrationBurst event={celebration} onDone={() => setCelebration(null)} />
 
             <NotificationBanner
               notification={activeNotification}

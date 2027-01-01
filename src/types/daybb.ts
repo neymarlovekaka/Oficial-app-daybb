@@ -146,6 +146,8 @@ export interface UserPreferences {
   tomorrowPrep?: TomorrowPrepItem[];
   moodHistory?: MoodHistoryEntry[];
   routineHistory?: Record<string, DailyRoutineSnapshot>;
+  // Daily rollover marker (YYYY-MM-DD) so daily checklists reset each day while history persists
+  lastActiveDate?: string;
   // Editable user profile fields
   username?: string;
   bio?: string;
