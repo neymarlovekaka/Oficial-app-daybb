@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Clock, Repeat, Trash2, X } from 'lucide-react';
+import { Bell, Clock, Repeat, Trash2, X } from 'lucide-react';
 import type { HabitFrequency, HabitItem } from '../types/daybb';
 import { DaybbIcon } from './DaybbIcon';
 
@@ -13,6 +13,7 @@ interface HabitSheetModalProps {
     emoji: string;
     frequency: HabitFrequency;
     scheduledTime?: string;
+    reminderEnabled?: boolean;
   }) => void;
   onDelete?: (id: string) => void;
 }
@@ -36,6 +37,7 @@ export function HabitSheetModal({
   const [emoji, setEmoji] = useState('💧');
   const [frequency, setFrequency] = useState<HabitFrequency>('diario');
   const [scheduledTime, setScheduledTime] = useState('');
+  const [reminderEnabled, setReminderEnabled] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -46,11 +48,13 @@ export function HabitSheetModal({
       setEmoji(editingHabit.emoji);
       setFrequency(editingHabit.frequency);
       setScheduledTime(editingHabit.scheduledTime ?? '');
+      setReminderEnabled(editingHabit.reminderEnabled ?? true);
     } else {
       setTitle('');
       setEmoji('💧');
       setFrequency('diario');
       setScheduledTime('');
+      setReminderEnabled(true);
     }
   }, [open, editingHabit]);
 
@@ -69,6 +73,7 @@ export function HabitSheetModal({
       emoji,
       frequency,
       scheduledTime: scheduledTime || undefined,
+      reminderEnabled: scheduledTime ? reminderEnabled : false,
     });
     onClose();
   };
@@ -173,6 +178,32 @@ export function HabitSheetModal({
               className="h-8 rounded-[9px] bg-[#FFF4F8] px-2 text-[13px] font-bold text-[#C85382] tabular-nums outline-none"
             />
           </label>
+
+          {scheduledTime && (
+            <button
+              type="button"
+              role="switch"
+              aria-checked={reminderEnabled}
+              onClick={() => setReminderEnabled((v) => !v)}
+              className="flex items-center justify-between rounded-[14px] border border-[#F0DCE6] bg-white px-3.5 py-2.5 text-left"
+            >
+              <span className="flex items-center gap-2 text-[13px] font-semibold text-[#4F404F]">
+                <Bell size={15} className={reminderEnabled ? 'text-[#D05C89]' : 'text-[#9B8A98]'} />
+                <span>Avisar às {scheduledTime} via notificação</span>
+              </span>
+              <span
+                className={`relative flex h-[26px] w-[44px] shrink-0 items-center rounded-full p-0.5 transition-colors ${
+                  reminderEnabled ? 'bg-[#D34F80]' : 'bg-[#D9C7D0]'
+                }`}
+              >
+                <span
+                  className={`h-[20px] w-[20px] rounded-full bg-white shadow-sm transition-transform ${
+                    reminderEnabled ? 'translate-x-[18px]' : 'translate-x-0'
+                  }`}
+                />
+              </span>
+            </button>
+          )}
 
           {error && (
             <p className="rounded-[12px] bg-[#FFF1F5] px-3 py-2 text-[12.5px] font-semibold text-[#A8385C]">

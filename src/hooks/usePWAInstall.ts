@@ -5,11 +5,11 @@ export interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
 }
 
-// Module-level singleton so beforeinstallprompt is captured globally at app boot
-// and NEVER missed when switching tabs or opening modals.
+// Module-level singletons so beforeinstallprompt and SW registration happen ONCE globally
 let globalDeferredPrompt: BeforeInstallPromptEvent | null = null;
 let globalIsInstalled = false;
 let initialized = false;
+let swPromise: Promise<ServiceWorkerRegistration | null> | null = null;
 const listeners = new Set<() => void>();
 
 function notifyListeners() {
@@ -22,6 +22,28 @@ function detectStandalone(): boolean {
     window.matchMedia('(display-mode: standalone)').matches ||
     (window.navigator as unknown as { standalone?: boolean }).standalone === true
   );
+}
+
+/**
+ * Single centralized Service Worker registration helper used by both PWA install & Web Push.
+ */
+export function registerAppServiceWorker(): Promise<ServiceWorkerRegistration | null> {
+  if (typeof window === 'undefined' || !('serviceWorker' in navigator) || !window.isSecureContext) {
+    return Promise.resolve(null);
+  }
+  if (!swPromise) {
+    swPromise = navigator.serviceWorker
+      .register('/sw.js', { scope: '/', updateViaCache: 'none' })
+      .then((reg) => {
+        void reg.update().catch(() => {});
+        return reg;
+      })
+      .catch(() => {
+        swPromise = null;
+        return null;
+      });
+  }
+  return swPromise;
 }
 
 export function initPWACapture() {
@@ -53,17 +75,8 @@ export function initPWACapture() {
     }
   }
 
-  // Register Service Worker early so Chromium qualifies the app for 1-tap install immediately
-  if ('serviceWorker' in navigator && window.isSecureContext) {
-    void navigator.serviceWorker
-      .register('/sw.js', { scope: '/', updateViaCache: 'none' })
-      .then((reg) => {
-        void reg.update().catch(() => {});
-      })
-      .catch(() => {
-        // Ignore SW registration errors in restricted iframe/dev contexts
-      });
-  }
+  // Register Service Worker once at boot so Chromium qualifies for 1-tap install & push immediately
+  void registerAppServiceWorker();
 }
 
 export function usePWAInstall() {

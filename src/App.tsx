@@ -34,7 +34,9 @@ import type {
   HabitFrequency,
   HabitItem,
   MoodId,
+  NotificationCategories,
   PlannerTask,
+  ReminderSourceType,
   RoutineTask,
   TaskPriority,
   UserPreferences,
@@ -58,7 +60,10 @@ import {
   playUncheckSound,
 } from './utils/soundEffects';
 import {
+  DEFAULT_NOTIFICATION_CATEGORIES,
+  buildUnifiedReminders,
   deleteServerReminder,
+  drainPendingBackgroundActions,
   registerServiceWorker,
   sendServerTestPush,
   snoozeServerReminder,
@@ -402,17 +407,24 @@ export default function App() {
       }
 
       setPushSyncState('syncing');
-      const tasks = preferences.routineTasks ?? DEFAULT_PREFERENCES.routineTasks ?? [];
+      const reminders = buildUnifiedReminders({
+        routineTasks: preferences.routineTasks ?? DEFAULT_PREFERENCES.routineTasks ?? [],
+        plannerTasks: preferences.tasks ?? [],
+        habits: preferences.habits ?? [],
+        todayKey: currentDayKey,
+        bedtime: preferences.bedtime,
+        categories: preferences.notificationCategories ?? DEFAULT_NOTIFICATION_CATEGORIES,
+      });
       const result = opts?.forceResubscribe
         ? await subscribeAndSyncDevice({
-            tasks,
+            reminders,
             sleepModeEnabled: preferences.sleepModeEnabled,
             bedtime: preferences.bedtime,
             notificationsEnabled: true,
             forceResubscribe: true,
           })
         : await syncScheduleWithServer({
-            tasks,
+            reminders,
             sleepModeEnabled: preferences.sleepModeEnabled,
             bedtime: preferences.bedtime,
             notificationsEnabled: true,
@@ -426,16 +438,41 @@ export default function App() {
     },
     [
       authUser,
+      currentDayKey,
       preferences.onboardingComplete,
       preferences.notificationsEnabled,
+      preferences.notificationCategories,
       preferences.routineTasks,
+      preferences.tasks,
+      preferences.habits,
       preferences.sleepModeEnabled,
       preferences.bedtime,
     ]
   );
 
-  const completeTaskById = useCallback((taskId: string) => {
+  const completeTaskById = useCallback((taskId: string, sourceType?: ReminderSourceType) => {
+    const todayKey = getTodayKey();
     setPreferences((prev) => {
+      if (sourceType === 'task' || taskId.startsWith('task-')) {
+        return {
+          ...prev,
+          tasks: (prev.tasks ?? []).map((t) =>
+            t.id === taskId && !t.completed
+              ? { ...t, completed: true, completedAt: new Date().toISOString() }
+              : t
+          ),
+        };
+      }
+      if (sourceType === 'habit' || taskId.startsWith('habit-')) {
+        return {
+          ...prev,
+          habits: (prev.habits ?? []).map((h) =>
+            h.id === taskId && !h.completedDates.includes(todayKey)
+              ? { ...h, completedDates: [...h.completedDates, todayKey] }
+              : h
+          ),
+        };
+      }
       const list = prev.routineTasks ?? DEFAULT_PREFERENCES.routineTasks ?? [];
       let delta = 0;
       const updated = list.map((t) => {
@@ -467,36 +504,62 @@ export default function App() {
     }
   }, []);
 
-  // Register Service Worker, handle lock-screen notification actions, and listen for REAL pushes
+  // Register Service Worker, drain background actions, handle notification actions & REAL pushes
   useEffect(() => {
     void registerServiceWorker();
+
+    const applyPendingActions = async () => {
+      const actions = await drainPendingBackgroundActions();
+      for (const act of actions) {
+        if (act.type === 'complete' && act.taskId) {
+          completeTaskById(act.taskId, act.sourceType);
+        }
+      }
+    };
+    void applyPendingActions();
 
     const params = new URLSearchParams(window.location.search);
     const completeId = params.get('completeTask');
     const snoozeId = params.get('snoozeTask');
+    const urlSource = params.get('sourceType') as ReminderSourceType | null;
 
     if (completeId) {
-      completeTaskById(completeId);
+      completeTaskById(completeId, urlSource ?? undefined);
       setActiveTab('progresso');
       params.delete('completeTask');
+      params.delete('sourceType');
       const nextUrl = `${window.location.pathname}${params.toString() ? `?${params.toString()}` : ''}`;
       window.history.replaceState({}, '', nextUrl);
     } else if (snoozeId) {
       void snoozeTaskOnServer(snoozeId, 5);
       setActiveTab('progresso');
       params.delete('snoozeTask');
+      params.delete('sourceType');
       const nextUrl = `${window.location.pathname}${params.toString() ? `?${params.toString()}` : ''}`;
       window.history.replaceState({}, '', nextUrl);
     }
 
-    if (!('serviceWorker' in navigator)) return;
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void applyPendingActions();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    if (!('serviceWorker' in navigator)) {
+      return () => {
+        document.removeEventListener('visibilitychange', handleVisibility);
+      };
+    }
     const handleSwMessage = (event: MessageEvent) => {
       const data = event.data as
         | {
             type?: string;
             taskId?: string | null;
+            sourceType?: ReminderSourceType;
             payload?: {
               taskId?: string;
+              sourceType?: ReminderSourceType;
               title?: string;
               body?: string;
               emoji?: string;
@@ -516,7 +579,7 @@ export default function App() {
           timeLabel: data.payload.timeLabel ?? 'Agora',
         });
       } else if (data.type === 'DAYBB_COMPLETE_TASK' && data.taskId) {
-        completeTaskById(data.taskId);
+        completeTaskById(data.taskId, data.sourceType);
         setActiveTab('progresso');
       } else if (data.type === 'DAYBB_SNOOZE_TASK' && data.taskId) {
         void snoozeTaskOnServer(data.taskId, 5);
@@ -530,6 +593,7 @@ export default function App() {
 
     navigator.serviceWorker.addEventListener('message', handleSwMessage);
     return () => {
+      document.removeEventListener('visibilitychange', handleVisibility);
       navigator.serviceWorker.removeEventListener('message', handleSwMessage);
     };
   }, [completeTaskById, snoozeTaskOnServer, showForegroundPushBanner, performServerSync]);
@@ -647,6 +711,7 @@ export default function App() {
     date: string;
     time?: string;
     priority: TaskPriority;
+    reminderEnabled?: boolean;
   }) => {
     setPreferences((prev) => {
       const list = prev.tasks ?? [];
@@ -662,6 +727,7 @@ export default function App() {
                   date: data.date,
                   time: data.time,
                   priority: data.priority,
+                  reminderEnabled: data.time ? (data.reminderEnabled ?? true) : false,
                 }
               : t
           ),
@@ -677,6 +743,7 @@ export default function App() {
             date: data.date,
             time: data.time,
             priority: data.priority,
+            reminderEnabled: data.time ? (data.reminderEnabled ?? true) : false,
             completed: false,
             createdAt: new Date().toISOString(),
           },
@@ -704,6 +771,10 @@ export default function App() {
       allTodayDone = becameCompleted && todayTasks.length > 0 && todayTasks.every((t) => t.completed);
       return { ...prev, tasks: updated };
     });
+    void updateServerReminder(id, {
+      completed: becameCompleted,
+      ...(becameCompleted ? { clearSnooze: true } : {}),
+    });
     if (becameCompleted) {
       triggerCelebration(
         allTodayDone ? `Todas as tarefas de hoje! +${SCORE_RULES.taskPoints} pts` : `+${SCORE_RULES.taskPoints} pts`,
@@ -719,6 +790,8 @@ export default function App() {
       ...prev,
       tasks: (prev.tasks ?? []).filter((t) => t.id !== id),
     }));
+    setServerReminders((prev) => prev.filter((r) => r.id !== id));
+    void deleteServerReminder(id);
   };
 
   const handleSaveHabit = (data: {
@@ -727,6 +800,7 @@ export default function App() {
     emoji: string;
     frequency: HabitFrequency;
     scheduledTime?: string;
+    reminderEnabled?: boolean;
   }) => {
     setPreferences((prev) => {
       const list = prev.habits ?? [];
@@ -741,6 +815,7 @@ export default function App() {
                   emoji: data.emoji,
                   frequency: data.frequency,
                   scheduledTime: data.scheduledTime,
+                  reminderEnabled: data.scheduledTime ? (data.reminderEnabled ?? true) : false,
                 }
               : h
           ),
@@ -756,6 +831,7 @@ export default function App() {
             emoji: data.emoji,
             frequency: data.frequency,
             scheduledTime: data.scheduledTime,
+            reminderEnabled: data.scheduledTime ? (data.reminderEnabled ?? true) : false,
             completedDates: [],
             createdAt: new Date().toISOString(),
           },
@@ -781,6 +857,10 @@ export default function App() {
         };
       }),
     }));
+    void updateServerReminder(id, {
+      completed: becameCompleted,
+      ...(becameCompleted ? { clearSnooze: true } : {}),
+    });
     if (becameCompleted) {
       triggerCelebration(`Hábito feito! +${SCORE_RULES.habitPoints} pts`, 'check');
     } else {
@@ -793,6 +873,8 @@ export default function App() {
       ...prev,
       habits: (prev.habits ?? []).filter((h) => h.id !== id),
     }));
+    setServerReminders((prev) => prev.filter((r) => r.id !== id));
+    void deleteServerReminder(id);
   };
 
   const handleSelectMood = (mood: MoodId) => {
@@ -1011,9 +1093,53 @@ export default function App() {
     });
   };
 
+  const handleToggleNotificationCategory = (category: keyof NotificationCategories) => {
+    setPreferences((prev) => {
+      const current = prev.notificationCategories ?? DEFAULT_NOTIFICATION_CATEGORIES;
+      return {
+        ...prev,
+        notificationCategories: {
+          ...current,
+          [category]: !current[category],
+        },
+      };
+    });
+  };
+
   const handleToggleTaskReminderEnabled = (id: string) => {
     let nextEnabled: boolean | null = null;
     setPreferences((prev) => {
+      if (id === 'daybb-bedtime') {
+        const current = prev.notificationCategories ?? DEFAULT_NOTIFICATION_CATEGORIES;
+        nextEnabled = !current.bedtime;
+        return {
+          ...prev,
+          notificationCategories: {
+            ...current,
+            bedtime: nextEnabled,
+          },
+        };
+      }
+      if (id.startsWith('task-')) {
+        return {
+          ...prev,
+          tasks: (prev.tasks ?? []).map((t) => {
+            if (t.id !== id) return t;
+            nextEnabled = !(t.reminderEnabled ?? true);
+            return { ...t, reminderEnabled: nextEnabled };
+          }),
+        };
+      }
+      if (id.startsWith('habit-')) {
+        return {
+          ...prev,
+          habits: (prev.habits ?? []).map((h) => {
+            if (h.id !== id) return h;
+            nextEnabled = !(h.reminderEnabled ?? true);
+            return { ...h, reminderEnabled: nextEnabled };
+          }),
+        };
+      }
       const list = prev.routineTasks ?? DEFAULT_PREFERENCES.routineTasks ?? [];
       return {
         ...prev,
@@ -1037,6 +1163,32 @@ export default function App() {
 
   const handleDeleteReminderOnly = (id: string) => {
     setPreferences((prev) => {
+      if (id === 'daybb-bedtime') {
+        const current = prev.notificationCategories ?? DEFAULT_NOTIFICATION_CATEGORIES;
+        return {
+          ...prev,
+          notificationCategories: {
+            ...current,
+            bedtime: false,
+          },
+        };
+      }
+      if (id.startsWith('task-')) {
+        return {
+          ...prev,
+          tasks: (prev.tasks ?? []).map((t) =>
+            t.id === id ? { ...t, reminderEnabled: false } : t
+          ),
+        };
+      }
+      if (id.startsWith('habit-')) {
+        return {
+          ...prev,
+          habits: (prev.habits ?? []).map((h) =>
+            h.id === id ? { ...h, reminderEnabled: false } : h
+          ),
+        };
+      }
       const list = prev.routineTasks ?? DEFAULT_PREFERENCES.routineTasks ?? [];
       return {
         ...prev,
@@ -1055,6 +1207,7 @@ export default function App() {
       title,
       body: task.description,
       taskId: task.completed ? undefined : task.id,
+      sourceType: 'routine',
       emoji: task.emoji,
     });
     if (!result.ok) {
@@ -1072,6 +1225,7 @@ export default function App() {
             title: `${nextTask.emoji} Hora de: ${nextTask.title}`,
             body: nextTask.description,
             taskId: nextTask.completed ? undefined : nextTask.id,
+            sourceType: 'routine',
             emoji: nextTask.emoji,
           }
         : undefined
@@ -1091,9 +1245,16 @@ export default function App() {
       const perm = await requestBrowserNotificationPermission();
       if (perm === 'granted') {
         setPreferences((prev) => ({ ...prev, notificationsEnabled: true }));
-        const tasks = preferences.routineTasks ?? DEFAULT_PREFERENCES.routineTasks ?? [];
+        const reminders = buildUnifiedReminders({
+          routineTasks: preferences.routineTasks ?? DEFAULT_PREFERENCES.routineTasks ?? [],
+          plannerTasks: preferences.tasks ?? [],
+          habits: preferences.habits ?? [],
+          todayKey: currentDayKey,
+          bedtime: preferences.bedtime,
+          categories: preferences.notificationCategories ?? DEFAULT_NOTIFICATION_CATEGORIES,
+        });
         const res = await subscribeAndSyncDevice({
-          tasks,
+          reminders,
           sleepModeEnabled: preferences.sleepModeEnabled,
           bedtime: preferences.bedtime,
           notificationsEnabled: true,
@@ -1382,6 +1543,10 @@ export default function App() {
               onClose={() => setProfileOpen(false)}
               onSaveProfile={handleSaveProfile}
               onToggleNotifications={handleToggleNotifications}
+              onToggleNotificationCategory={handleToggleNotificationCategory}
+              onUpdateBedtime={(bedtimePt) =>
+                setPreferences((prev) => ({ ...prev, bedtime: bedtimePt }))
+              }
               onToggleSound={() =>
                 setPreferences((prev) => ({
                   ...prev,
@@ -1390,6 +1555,7 @@ export default function App() {
               }
               onSendTestNotification={handleSendTestNotification}
               onToggleReminderEnabled={handleToggleTaskReminderEnabled}
+              onSnoozeReminder={(id) => void snoozeTaskOnServer(id, 5)}
               onDeleteReminder={handleDeleteReminderOnly}
               onResyncPush={() => performServerSync({ forceResubscribe: false })}
               onReplayOnboarding={handleReplayOnboarding}

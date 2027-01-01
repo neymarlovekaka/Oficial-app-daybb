@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Calendar, Clock, Flag, Trash2, X } from 'lucide-react';
+import { Bell, Calendar, Clock, Flag, Trash2, X } from 'lucide-react';
 import type { PlannerTask, TaskPriority } from '../types/daybb';
 import { getTodayKey } from '../utils/routineStore';
 
@@ -15,6 +15,7 @@ interface TaskSheetModalProps {
     date: string;
     time?: string;
     priority: TaskPriority;
+    reminderEnabled?: boolean;
   }) => void;
   onDelete?: (id: string) => void;
 }
@@ -38,6 +39,7 @@ export function TaskSheetModal({
   const [date, setDate] = useState(defaultDate ?? getTodayKey());
   const [time, setTime] = useState('');
   const [priority, setPriority] = useState<TaskPriority>('media');
+  const [reminderEnabled, setReminderEnabled] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -49,12 +51,14 @@ export function TaskSheetModal({
       setDate(editingTask.date);
       setTime(editingTask.time ?? '');
       setPriority(editingTask.priority);
+      setReminderEnabled(editingTask.reminderEnabled ?? true);
     } else {
       setTitle('');
       setDescription('');
       setDate(defaultDate ?? getTodayKey());
       setTime('');
       setPriority('media');
+      setReminderEnabled(true);
     }
   }, [open, editingTask, defaultDate]);
 
@@ -74,6 +78,7 @@ export function TaskSheetModal({
       date: date || getTodayKey(),
       time: time || undefined,
       priority,
+      reminderEnabled: time ? reminderEnabled : false,
     });
     onClose();
   };
@@ -160,6 +165,32 @@ export function TaskSheetModal({
               />
             </label>
           </div>
+
+          {time && (
+            <button
+              type="button"
+              role="switch"
+              aria-checked={reminderEnabled}
+              onClick={() => setReminderEnabled((v) => !v)}
+              className="flex items-center justify-between rounded-[14px] border border-[#F0DCE6] bg-white px-3.5 py-2.5 text-left"
+            >
+              <span className="flex items-center gap-2 text-[13px] font-semibold text-[#4F404F]">
+                <Bell size={15} className={reminderEnabled ? 'text-[#D05C89]' : 'text-[#9B8A98]'} />
+                <span>Avisar às {time} via notificação</span>
+              </span>
+              <span
+                className={`relative flex h-[26px] w-[44px] shrink-0 items-center rounded-full p-0.5 transition-colors ${
+                  reminderEnabled ? 'bg-[#D34F80]' : 'bg-[#D9C7D0]'
+                }`}
+              >
+                <span
+                  className={`h-[20px] w-[20px] rounded-full bg-white shadow-sm transition-transform ${
+                    reminderEnabled ? 'translate-x-[18px]' : 'translate-x-0'
+                  }`}
+                />
+              </span>
+            </button>
+          )}
 
           <div className="flex flex-col gap-1.5">
             <span className="flex items-center gap-1.5 text-[12.5px] font-bold text-[#6E5F6E]">

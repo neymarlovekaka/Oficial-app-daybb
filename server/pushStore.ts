@@ -4,13 +4,18 @@ import path from 'path';
 import type { PushSubscription } from 'web-push';
 
 export type DevicePlatform = 'ios' | 'android' | 'desktop' | 'unknown';
+export type ReminderSourceType = 'routine' | 'task' | 'habit' | 'bedtime';
+export type HabitFrequency = 'diario' | 'dias-uteis' | 'fds';
 
 export interface PersistentReminder {
   id: string;
+  sourceType: ReminderSourceType;
   title: string;
   description: string;
   emoji: string;
   reminderTime?: string; // HH:MM in user's local timezone
+  targetDate?: string; // YYYY-MM-DD (used for 'task')
+  frequency?: HabitFrequency; // used for 'habit'
   enabled: boolean; // false = paused/canceled without deleting
   completed: boolean;
   snoozeUntilIso?: string | null; // Persistent server-side snooze timestamp
@@ -20,6 +25,7 @@ export interface PersistentReminder {
 
 export interface StoredDeviceRecord {
   subscriptionId: string;
+  userId?: string | null;
   deviceTokenHash: string;
   subscription: PushSubscription;
   platform: DevicePlatform;
@@ -49,7 +55,7 @@ function resolveStorePath(): string {
     return path.resolve(DEFAULT_BASE_DIR, 'push-store.json');
   }
   const resolved = path.resolve(configured);
-  // Prevent accidental directory traversal outside cwd or /data
+  // Prevent accidental directory traversal outside cwd, /data or /tmp
   const cwd = path.resolve(process.cwd());
   const allowedRoots = [cwd, '/data', '/tmp'];
   const isAllowed = allowedRoots.some(
@@ -84,6 +90,30 @@ export function verifyDeviceToken(token: string | undefined, expectedHash: strin
   return crypto.timingSafeEqual(a, b);
 }
 
+function normalizeStoredReminder(raw: Partial<PersistentReminder> & { id: string; title: string }): PersistentReminder {
+  return {
+    id: raw.id,
+    sourceType:
+      raw.sourceType === 'task' || raw.sourceType === 'habit' || raw.sourceType === 'bedtime'
+        ? raw.sourceType
+        : 'routine',
+    title: raw.title,
+    description: raw.description ?? '',
+    emoji: raw.emoji || '🌸',
+    reminderTime: raw.reminderTime,
+    targetDate: raw.targetDate,
+    frequency:
+      raw.frequency === 'diario' || raw.frequency === 'dias-uteis' || raw.frequency === 'fds'
+        ? raw.frequency
+        : undefined,
+    enabled: raw.enabled ?? true,
+    completed: Boolean(raw.completed),
+    snoozeUntilIso: raw.snoozeUntilIso ?? null,
+    recurrence: 'daily',
+    updatedAt: raw.updatedAt ?? new Date().toISOString(),
+  };
+}
+
 function emptyStore(): PushStoreSchema {
   return {
     version: 1,
@@ -116,13 +146,25 @@ export class PersistentPushStore {
         const raw = fs.readFileSync(this.filePath, 'utf8');
         const parsed = JSON.parse(raw) as Partial<PushStoreSchema>;
         if (parsed && typeof parsed === 'object' && parsed.subscriptions) {
+          const normalizedSubs: Record<string, StoredDeviceRecord> = {};
+          for (const [k, rec] of Object.entries(parsed.subscriptions)) {
+            normalizedSubs[k] = {
+              ...rec,
+              userId: rec.userId ?? null,
+              reminders: Array.isArray(rec.reminders)
+                ? rec.reminders.map((r) => normalizeStoredReminder(r))
+                : [],
+            };
+          }
           this.state = {
             version: 1,
-            subscriptions: parsed.subscriptions,
-            dispatchLog: parsed.dispatchLog && typeof parsed.dispatchLog === 'object'
-              ? parsed.dispatchLog
-              : {},
-            lastDispatchAt: typeof parsed.lastDispatchAt === 'string' ? parsed.lastDispatchAt : null,
+            subscriptions: normalizedSubs,
+            dispatchLog:
+              parsed.dispatchLog && typeof parsed.dispatchLog === 'object'
+                ? parsed.dispatchLog
+                : {},
+            lastDispatchAt:
+              typeof parsed.lastDispatchAt === 'string' ? parsed.lastDispatchAt : null,
           };
         }
       } else {
@@ -130,7 +172,7 @@ export class PersistentPushStore {
       }
       this.ready = true;
     } catch (err) {
-      console.error('[DAYBB PushStore] Falha ao carregar armazenamento persistente:', err);
+      console.error('[DAYBB PushStore] Falha ao carregar armazenamento local:', err);
       this.state = emptyStore();
       this.ready = false;
     }
@@ -154,7 +196,9 @@ export class PersistentPushStore {
     let count = 0;
     for (const entry of Object.values(this.state.subscriptions)) {
       if (!entry.notificationsEnabled) continue;
-      count += entry.reminders.filter((r) => r.enabled && !r.completed && (r.reminderTime || r.snoozeUntilIso)).length;
+      count += entry.reminders.filter(
+        (r) => r.enabled && !r.completed && (r.reminderTime || r.snoozeUntilIso)
+      ).length;
       if (entry.sleepModeEnabled && entry.bedtime) count += 1;
     }
     return count;
@@ -174,6 +218,7 @@ export class PersistentPushStore {
 
   public upsertSubscription(params: {
     subscription: PushSubscription;
+    userId?: string | null;
     platform: DevicePlatform;
     tzOffsetMinutes: number;
     notificationsEnabled: boolean;
@@ -193,12 +238,10 @@ export class PersistentPushStore {
 
     const canReuseToken =
       existing && verifyDeviceToken(params.existingToken, existing.deviceTokenHash);
-    const deviceToken = canReuseToken && params.existingToken
-      ? params.existingToken
-      : generateDeviceToken();
+    const deviceToken =
+      canReuseToken && params.existingToken ? params.existingToken : generateDeviceToken();
     const deviceTokenHash = hashDeviceToken(deviceToken);
 
-    // Preserve active server-side snoozes & paused flags when syncing from client
     let nextReminders: PersistentReminder[];
     if (params.reminders) {
       const prevMap = new Map(existing?.reminders.map((r) => [r.id, r]) ?? []);
@@ -219,6 +262,7 @@ export class PersistentPushStore {
 
     const record: StoredDeviceRecord = {
       subscriptionId,
+      userId: params.userId !== undefined ? params.userId : existing?.userId ?? null,
       deviceTokenHash,
       subscription: params.subscription,
       platform: params.platform,
@@ -241,6 +285,7 @@ export class PersistentPushStore {
   public syncDevice(
     subscriptionId: string,
     updates: {
+      userId?: string | null;
       subscription?: PushSubscription;
       platform?: DevicePlatform;
       tzOffsetMinutes: number;
@@ -267,6 +312,9 @@ export class PersistentPushStore {
       };
     });
 
+    if (updates.userId !== undefined) {
+      existing.userId = updates.userId;
+    }
     existing.subscription = updates.subscription ?? existing.subscription;
     existing.platform = updates.platform ?? existing.platform;
     existing.tzOffsetMinutes = updates.tzOffsetMinutes;
@@ -370,14 +418,12 @@ export class PersistentPushStore {
   private pruneDispatchLog(): void {
     const cutoff = Date.now() - 48 * 60 * 60 * 1000;
     const next: Record<string, string> = {};
-    const entries = Object.entries(this.state.dispatchLog);
-    for (const [k, iso] of entries) {
+    for (const [k, iso] of Object.entries(this.state.dispatchLog)) {
       const ts = Date.parse(iso);
       if (Number.isFinite(ts) && ts >= cutoff) {
         next[k] = iso;
       }
     }
-    // Keep strictly bounded even under burst traffic
     const keys = Object.keys(next);
     if (keys.length > 5000) {
       const sorted = keys

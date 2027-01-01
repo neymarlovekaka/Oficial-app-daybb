@@ -5,7 +5,9 @@ import {
   Camera,
   Check,
   CheckCircle2,
+  Clock,
   LogOut,
+  Moon,
   Pause,
   Play,
   RefreshCw,
@@ -16,7 +18,7 @@ import {
   Volume2,
   X,
 } from 'lucide-react';
-import { getNotificationPermission } from '../utils/notifications';
+import { getNotificationPermission, ptBedtimeToHHMM } from '../utils/notifications';
 import {
   MAX_BIO_LENGTH,
   MAX_DISPLAY_NAME_LENGTH,
@@ -28,6 +30,7 @@ import {
   sanitizeBio,
 } from '../utils/profileUtils';
 import {
+  DEFAULT_NOTIFICATION_CATEGORIES,
   detectPushCompatibility,
   fetchPushServerStatus,
   type PushServerStatus,
@@ -35,7 +38,7 @@ import {
   type ServerReminder,
 } from '../utils/pushClient';
 import { formatPointsPt, getUserScoreBreakdown } from '../utils/routineStore';
-import type { UserPreferences } from '../types/daybb';
+import type { NotificationCategories, UserPreferences } from '../types/daybb';
 import { PWAInstallCard } from './PWAInstallCard';
 
 export interface ProfileUpdatePayload {
@@ -54,9 +57,12 @@ interface ProfileModalProps {
   onClose: () => void;
   onSaveProfile: (profile: ProfileUpdatePayload) => Promise<void> | void;
   onToggleNotifications: () => Promise<void> | void;
+  onToggleNotificationCategory: (category: keyof NotificationCategories) => void;
+  onUpdateBedtime: (bedtimePt: string) => void;
   onToggleSound: () => void;
   onSendTestNotification: () => Promise<{ ok: boolean; error?: string }>;
   onToggleReminderEnabled: (id: string) => void;
+  onSnoozeReminder: (id: string) => void;
   onDeleteReminder: (id: string) => void;
   onResyncPush: () => Promise<void>;
   onReplayOnboarding: () => void;
@@ -75,9 +81,12 @@ export function ProfileModal({
   onClose,
   onSaveProfile,
   onToggleNotifications,
+  onToggleNotificationCategory,
+  onUpdateBedtime,
   onToggleSound,
   onSendTestNotification,
   onToggleReminderEnabled,
+  onSnoozeReminder,
   onDeleteReminder,
   onResyncPush,
   onReplayOnboarding,
@@ -528,11 +537,12 @@ export function ProfileModal({
               )}
 
               {serverStatus?.vapidConfigured && pushSyncState === 'synced' && (
-                <div className="flex items-center gap-1.5 text-[11.5px] font-semibold text-[#5E8D6A]">
+                <div className="flex flex-wrap items-center gap-1.5 text-[11.5px] font-semibold text-[#5E8D6A]">
                   <CheckCircle2 size={13} />
                   <span>
-                    Agendador ativo no servidor ·{' '}
-                    {scheduledList.filter((r) => r.enabled && !r.completed).length} lembretes ativos
+                    Agendador ativo ·{' '}
+                    {scheduledList.filter((r) => r.enabled && !r.completed).length} lembretes
+                    {serverStatus.storageType === 'supabase' ? ' · Supabase' : ' · Local'}
                   </span>
                 </div>
               )}
@@ -576,12 +586,83 @@ export function ProfileModal({
               )}
             </div>
 
+            {/* Notification Categories + Bedtime Schedule */}
+            {preferences.notificationsEnabled && (
+              <div className="daybb-card-soft flex flex-col gap-3 rounded-[18px] p-4">
+                <div>
+                  <p className="text-[13.5px] font-bold text-[#241724]">
+                    Categorias que desejo receber
+                  </p>
+                  <p className="text-[11.5px] text-[#7C6F7C]">
+                    Escolha os avisos ativos sem perder seu progresso
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  {(
+                    [
+                      { key: 'routine', label: 'Trilha do dia' },
+                      { key: 'task', label: 'Tarefas' },
+                      { key: 'habit', label: 'Hábitos' },
+                      { key: 'bedtime', label: 'Modo Sono' },
+                    ] as const
+                  ).map((cat) => {
+                    const cats =
+                      preferences.notificationCategories ?? DEFAULT_NOTIFICATION_CATEGORIES;
+                    const active = cats[cat.key];
+                    return (
+                      <button
+                        key={cat.key}
+                        type="button"
+                        role="switch"
+                        aria-checked={active}
+                        onClick={() => onToggleNotificationCategory(cat.key)}
+                        className={`flex h-[38px] items-center justify-between rounded-[12px] px-3 text-[12px] font-bold transition-colors ${
+                          active
+                            ? 'bg-[#FFE8F1] text-[#C85382] ring-1 ring-[#F2B9D0]'
+                            : 'bg-white text-[#8C7E8C]'
+                        }`}
+                      >
+                        <span className="truncate">{cat.label}</span>
+                        <span
+                          className={`h-2 w-2 shrink-0 rounded-full ${
+                            active ? 'bg-[#D34F80]' : 'bg-[#D8CDD6]'
+                          }`}
+                        />
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <label className="flex items-center justify-between rounded-[13px] bg-white px-3 py-2 shadow-[0_1px_6px_rgba(190,95,138,0.06)]">
+                  <span className="flex items-center gap-2 text-[12.5px] font-bold text-[#4F404F]">
+                    <Moon size={14} className="text-[#D05C89]" />
+                    <span>Horário de dormir (aviso)</span>
+                  </span>
+                  <input
+                    type="time"
+                    value={
+                      preferences.bedtime.includes(':')
+                        ? preferences.bedtime
+                        : ptBedtimeToHHMM(preferences.bedtime)
+                    }
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (!val) return;
+                      onUpdateBedtime(val.replace(':', 'h'));
+                    }}
+                    className="h-8 rounded-[9px] bg-[#FFF4F8] px-2 text-[12.5px] font-bold text-[#C85382] tabular-nums outline-none"
+                  />
+                </label>
+              </div>
+            )}
+
             {/* Persisted Server Reminders Management */}
             {preferences.notificationsEnabled && scheduledList.length > 0 && (
               <div className="daybb-card-soft flex flex-col gap-2 rounded-[18px] p-4">
                 <div className="flex items-center justify-between">
                   <p className="text-[13.5px] font-bold text-[#241724]">
-                    Lembretes agendados no servidor
+                    Lembretes agendados (Trilha, Tarefas e Hábitos)
                   </p>
                   <button
                     type="button"
@@ -602,23 +683,47 @@ export function ProfileModal({
                           minute: '2-digit',
                         })
                       : null;
+                    const categoryLabel =
+                      rem.sourceType === 'task'
+                        ? 'Tarefa'
+                        : rem.sourceType === 'habit'
+                        ? 'Hábito'
+                        : rem.sourceType === 'bedtime'
+                        ? 'Sono'
+                        : 'Trilha';
+                    const freqLabel =
+                      rem.sourceType === 'habit'
+                        ? rem.frequency === 'dias-uteis'
+                          ? ' · Dias úteis'
+                          : rem.frequency === 'fds'
+                          ? ' · Fim de sem.'
+                          : ' · Diário'
+                        : rem.sourceType === 'task' && rem.targetDate
+                        ? ` · ${rem.targetDate.slice(8, 10)}/${rem.targetDate.slice(5, 7)}`
+                        : '';
                     return (
                       <div
                         key={rem.id}
                         className="flex items-center justify-between gap-2 rounded-[13px] bg-white px-3 py-2 shadow-[0_1px_6px_rgba(190,95,138,0.06)]"
                       >
                         <div className="min-w-0 flex-1">
-                          <p
-                            className={`truncate text-[12.5px] font-bold ${
-                              rem.enabled && !rem.completed
-                                ? 'text-[#241724]'
-                                : 'text-[#9B8A98] line-through'
-                            }`}
-                          >
-                            {rem.emoji} {rem.title}
-                          </p>
-                          <p className="text-[11px] text-[#7C6F7C] tabular-nums">
+                          <div className="flex items-center gap-1.5">
+                            <span className="shrink-0 rounded-full bg-[#FFF2F6] px-1.5 py-0.5 text-[9.5px] font-extrabold uppercase tracking-wide text-[#C85382]">
+                              {categoryLabel}
+                            </span>
+                            <p
+                              className={`truncate text-[12.5px] font-bold ${
+                                rem.enabled && !rem.completed
+                                  ? 'text-[#241724]'
+                                  : 'text-[#9B8A98] line-through'
+                              }`}
+                            >
+                              {rem.emoji} {rem.title}
+                            </p>
+                          </div>
+                          <p className="mt-0.5 text-[11px] text-[#7C6F7C] tabular-nums">
                             {rem.reminderTime ?? 'Sem horário fixo'}
+                            {freqLabel}
                             {snoozedTime ? ` · Adiado para ${snoozedTime}` : ''}
                             {!rem.enabled ? ' · Pausado' : ''}
                             {rem.completed ? ' · Concluída' : ''}
@@ -626,6 +731,18 @@ export function ProfileModal({
                         </div>
 
                         <div className="flex shrink-0 items-center gap-1">
+                          {rem.enabled && !rem.completed && (
+                            <button
+                              type="button"
+                              onClick={() => onSnoozeReminder(rem.id)}
+                              aria-label="Adiar lembrete por 5 minutos"
+                              title="Adiar 5 min"
+                              className="flex h-7 items-center gap-0.5 rounded-full bg-[#FFF2F6] px-2 text-[10.5px] font-bold text-[#C85382] active:scale-95"
+                            >
+                              <Clock size={11} />
+                              <span>5m</span>
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => onToggleReminderEnabled(rem.id)}

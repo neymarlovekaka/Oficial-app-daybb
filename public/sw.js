@@ -1,4 +1,4 @@
-const CACHE_NAME = 'daybb-cache-v3';
+const CACHE_NAME = 'daybb-cache-v4';
 const CORE_ASSETS = [
   '/',
   '/manifest.webmanifest',
@@ -7,6 +7,63 @@ const CORE_ASSETS = [
   '/apple-touch-icon.png',
   '/assets/ivi/ivi_avatar_clean.png',
 ];
+
+const IDB_NAME = 'daybb_push_db';
+const IDB_VERSION = 1;
+const IDB_STORE_AUTH = 'auth';
+const IDB_STORE_QUEUE = 'pending_actions';
+
+function openPushDb() {
+  return new Promise((resolve, reject) => {
+    if (typeof indexedDB === 'undefined') {
+      reject(new Error('IndexedDB unavailable'));
+      return;
+    }
+    const req = indexedDB.open(IDB_NAME, IDB_VERSION);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(IDB_STORE_AUTH)) {
+        db.createObjectStore(IDB_STORE_AUTH);
+      }
+      if (!db.objectStoreNames.contains(IDB_STORE_QUEUE)) {
+        db.createObjectStore(IDB_STORE_QUEUE, { keyPath: 'id', autoIncrement: true });
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function readDeviceAuthFromDb() {
+  try {
+    const db = await openPushDb();
+    return await new Promise((resolve) => {
+      const tx = db.transaction(IDB_STORE_AUTH, 'readonly');
+      const req = tx.objectStore(IDB_STORE_AUTH).get('device');
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => resolve(null);
+    });
+  } catch {
+    return null;
+  }
+}
+
+async function queuePendingAction(action) {
+  try {
+    const db = await openPushDb();
+    await new Promise((resolve) => {
+      const tx = db.transaction(IDB_STORE_QUEUE, 'readwrite');
+      tx.objectStore(IDB_STORE_QUEUE).add({
+        ...action,
+        createdAt: new Date().toISOString(),
+      });
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    });
+  } catch {
+    // Ignore IDB errors silently
+  }
+}
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -84,12 +141,13 @@ self.addEventListener('fetch', (event) => {
 self.addEventListener('push', (event) => {
   let payload = {
     title: 'Lembrete da Ivi',
-    body: 'Que tal fazer uma pausa gentil e conferir sua trilha?',
+    body: 'Que tal fazer uma pausa gentil e conferir sua rotina?',
     icon: '/pwa-192x192.png',
     badge: '/pwa-192x192.png',
     tag: 'daybb-reminder',
     url: '/',
     taskId: undefined,
+    sourceType: 'routine',
     emoji: '🐰',
     timeLabel: 'Agora',
   };
@@ -103,6 +161,7 @@ self.addEventListener('push', (event) => {
     }
   }
 
+  const isBedtime = payload.sourceType === 'bedtime';
   const options = {
     body: payload.body,
     icon: payload.icon || '/pwa-192x192.png',
@@ -113,17 +172,19 @@ self.addEventListener('push', (event) => {
     data: {
       url: payload.url || '/',
       taskId: payload.taskId || null,
+      sourceType: payload.sourceType || 'routine',
       title: payload.title,
       body: payload.body,
       emoji: payload.emoji || '🐰',
       timeLabel: payload.timeLabel || 'Agora',
     },
-    actions: payload.taskId
-      ? [
-          { action: 'complete', title: 'Concluir' },
-          { action: 'snooze', title: 'Adiar 5m' },
-        ]
-      : [{ action: 'open', title: 'Abrir DAYBB' }],
+    actions:
+      payload.taskId && !isBedtime
+        ? [
+            { action: 'complete', title: 'Concluir' },
+            { action: 'snooze', title: 'Adiar 5m' },
+          ]
+        : [{ action: 'open', title: 'Abrir DAYBB' }],
   };
 
   event.waitUntil(
@@ -137,6 +198,7 @@ self.addEventListener('push', (event) => {
               type: 'DAYBB_PUSH_RECEIVED',
               payload: {
                 taskId: payload.taskId || undefined,
+                sourceType: payload.sourceType || 'routine',
                 title: payload.title,
                 body: payload.body,
                 emoji: payload.emoji || '🐰',
@@ -150,23 +212,91 @@ self.addEventListener('push', (event) => {
   );
 });
 
+async function executeBackgroundAction(action, taskId, sourceType) {
+  const creds = await readDeviceAuthFromDb();
+  if (!creds || !creds.subscriptionId || !creds.deviceToken) {
+    return false;
+  }
+
+  const headers = {
+    'Content-Type': 'application/json',
+    'x-daybb-device-id': creds.subscriptionId,
+    'x-daybb-device-token': creds.deviceToken,
+  };
+
+  try {
+    if (action === 'complete') {
+      const res = await fetch(`/api/push/reminders/${encodeURIComponent(taskId)}`, {
+        method: 'PATCH',
+        headers,
+        body: JSON.stringify({ completed: true, clearSnooze: true }),
+      });
+      if (!res.ok) return false;
+      await queuePendingAction({ type: 'complete', taskId, sourceType });
+      return true;
+    }
+
+    if (action === 'snooze') {
+      const res = await fetch(`/api/push/reminders/${encodeURIComponent(taskId)}/snooze`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ minutes: 5 }),
+      });
+      if (!res.ok) return false;
+      return true;
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
+
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const data = event.notification.data || {};
   const action = event.action;
+  const taskId = data.taskId || null;
+  const sourceType = data.sourceType || 'routine';
 
   event.waitUntil(
-    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientsArr) => {
+    (async () => {
+      const clientsArr = await self.clients.matchAll({
+        type: 'window',
+        includeUncontrolled: true,
+      });
+
+      // Background complete / snooze without forcing the app to open when closed
+      if ((action === 'complete' || action === 'snooze') && taskId) {
+        if (clientsArr.length > 0) {
+          for (const client of clientsArr) {
+            client.postMessage({
+              type: action === 'complete' ? 'DAYBB_COMPLETE_TASK' : 'DAYBB_SNOOZE_TASK',
+              taskId,
+              sourceType,
+            });
+          }
+          // Still confirm server-side right away so state stays consistent
+          await executeBackgroundAction(action, taskId, sourceType);
+          return;
+        }
+
+        const handled = await executeBackgroundAction(action, taskId, sourceType);
+        if (handled) {
+          return;
+        }
+      }
+
+      // Default tap (or fallback when offline/no credentials): focus or open app
       let targetUrl = data.url || '/';
-      if (action === 'complete' && data.taskId) {
-        targetUrl = `/?completeTask=${encodeURIComponent(data.taskId)}`;
-      } else if (action === 'snooze' && data.taskId) {
-        targetUrl = `/?snoozeTask=${encodeURIComponent(data.taskId)}`;
+      if (action === 'complete' && taskId) {
+        targetUrl = `/?completeTask=${encodeURIComponent(taskId)}&sourceType=${encodeURIComponent(sourceType)}`;
+      } else if (action === 'snooze' && taskId) {
+        targetUrl = `/?snoozeTask=${encodeURIComponent(taskId)}&sourceType=${encodeURIComponent(sourceType)}`;
       }
 
       for (const client of clientsArr) {
         if ('focus' in client) {
-          client.focus();
+          await client.focus();
           client.postMessage({
             type:
               action === 'complete'
@@ -174,15 +304,16 @@ self.addEventListener('notificationclick', (event) => {
                 : action === 'snooze'
                 ? 'DAYBB_SNOOZE_TASK'
                 : 'DAYBB_OPEN_APP',
-            taskId: data.taskId || null,
+            taskId,
+            sourceType,
           });
           return;
         }
       }
       if (self.clients.openWindow) {
-        return self.clients.openWindow(targetUrl);
+        await self.clients.openWindow(targetUrl);
       }
-    })
+    })()
   );
 });
 

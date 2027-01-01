@@ -1,6 +1,27 @@
-import type { RoutineTask } from '../types/daybb';
+import { registerAppServiceWorker } from '../hooks/usePWAInstall';
+import { supabase } from '../lib/supabase';
+import type {
+  HabitFrequency,
+  HabitItem,
+  NotificationCategories,
+  PlannerTask,
+  ReminderSourceType,
+  RoutineTask,
+} from '../types/daybb';
+import { ptBedtimeToHHMM } from './notifications';
 
 const PUSH_AUTH_KEY = 'daybb_push_auth_v1';
+const IDB_NAME = 'daybb_push_db';
+const IDB_VERSION = 1;
+const IDB_STORE_AUTH = 'auth';
+const IDB_STORE_QUEUE = 'pending_actions';
+
+export const DEFAULT_NOTIFICATION_CATEGORIES: NotificationCategories = {
+  routine: true,
+  task: true,
+  habit: true,
+  bedtime: true,
+};
 
 export type DevicePlatform = 'ios' | 'android' | 'desktop' | 'unknown';
 
@@ -9,12 +30,22 @@ export interface PushAuthCredentials {
   deviceToken: string;
 }
 
+export interface PendingBackgroundAction {
+  type: 'complete';
+  taskId: string;
+  sourceType: ReminderSourceType;
+  createdAt?: string;
+}
+
 export interface ServerReminder {
   id: string;
+  sourceType: ReminderSourceType;
   title: string;
   description: string;
   emoji: string;
   reminderTime?: string;
+  targetDate?: string;
+  frequency?: HabitFrequency;
   enabled: boolean;
   completed: boolean;
   snoozeUntilIso?: string | null;
@@ -28,6 +59,8 @@ export interface PushServerStatus {
   vapidConfigError: string | null;
   storageType: string;
   storageReady: boolean;
+  supabaseConfigured?: boolean;
+  serviceRoleConfigured?: boolean;
   schedulerActive: boolean;
   schedulerIntervalSec: number;
   cronProtected: boolean;
@@ -64,6 +97,74 @@ export interface PushSyncResult {
   reminders?: ServerReminder[];
   lastPushAt?: string | null;
   lastError?: string | null;
+  linkedToAccount?: boolean;
+}
+
+function openPushDb(): Promise<IDBDatabase | null> {
+  if (typeof window === 'undefined' || typeof indexedDB === 'undefined') {
+    return Promise.resolve(null);
+  }
+  return new Promise((resolve) => {
+    try {
+      const req = indexedDB.open(IDB_NAME, IDB_VERSION);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(IDB_STORE_AUTH)) {
+          db.createObjectStore(IDB_STORE_AUTH);
+        }
+        if (!db.objectStoreNames.contains(IDB_STORE_QUEUE)) {
+          db.createObjectStore(IDB_STORE_QUEUE, { keyPath: 'id', autoIncrement: true });
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+async function mirrorAuthToIndexedDb(creds: PushAuthCredentials | null): Promise<void> {
+  const db = await openPushDb();
+  if (!db) return;
+  await new Promise<void>((resolve) => {
+    try {
+      const tx = db.transaction(IDB_STORE_AUTH, 'readwrite');
+      const store = tx.objectStore(IDB_STORE_AUTH);
+      if (creds) store.put(creds, 'device');
+      else store.delete('device');
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+}
+
+/**
+ * Drains background notification actions (e.g. "Concluir" tapped while app was closed)
+ * so localStorage state stays in sync before the next push schedule upload.
+ */
+export async function drainPendingBackgroundActions(): Promise<PendingBackgroundAction[]> {
+  const db = await openPushDb();
+  if (!db) return [];
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(IDB_STORE_QUEUE, 'readwrite');
+      const store = tx.objectStore(IDB_STORE_QUEUE);
+      const getAllReq = store.getAll();
+      getAllReq.onsuccess = () => {
+        const items = (getAllReq.result ?? []) as PendingBackgroundAction[];
+        if (items.length > 0) {
+          store.clear();
+        }
+        resolve(items);
+      };
+      getAllReq.onerror = () => resolve([]);
+    } catch {
+      resolve([]);
+    }
+  });
 }
 
 function loadPushAuth(): PushAuthCredentials | null {
@@ -94,6 +195,7 @@ function savePushAuth(creds: PushAuthCredentials): void {
   } catch {
     // Ignore storage quota errors
   }
+  void mirrorAuthToIndexedDb(creds);
 }
 
 function clearPushAuth(): void {
@@ -102,12 +204,26 @@ function clearPushAuth(): void {
   } catch {
     // Ignore
   }
+  void mirrorAuthToIndexedDb(null);
 }
 
-function authHeaders(extra?: Record<string, string>): Record<string, string> {
+async function getSupabaseBearerHeader(): Promise<Record<string, string>> {
+  if (!supabase) return {};
+  try {
+    const { data } = await supabase.auth.getSession();
+    const token = data.session?.access_token;
+    return token ? { Authorization: `Bearer ${token}` } : {};
+  } catch {
+    return {};
+  }
+}
+
+async function authHeaders(extra?: Record<string, string>): Promise<Record<string, string>> {
   const creds = loadPushAuth();
+  const bearer = await getSupabaseBearerHeader();
   return {
     'Content-Type': 'application/json',
+    ...bearer,
     ...(creds
       ? {
           'x-daybb-device-id': creds.subscriptionId,
@@ -217,18 +333,11 @@ export function detectPushCompatibility(): PushCompatibility {
   };
 }
 
+/**
+ * Reuses the single centralized Service Worker registration in usePWAInstall.ts.
+ */
 export async function registerServiceWorker(): Promise<ServiceWorkerRegistration | null> {
-  if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return null;
-  try {
-    const reg = await navigator.serviceWorker.register('/sw.js', {
-      scope: '/',
-      updateViaCache: 'none',
-    });
-    void reg.update().catch(() => {});
-    return reg;
-  } catch {
-    return null;
-  }
+  return registerAppServiceWorker();
 }
 
 export async function fetchPushServerStatus(): Promise<PushServerStatus | null> {
@@ -241,16 +350,109 @@ export async function fetchPushServerStatus(): Promise<PushServerStatus | null> 
   }
 }
 
-function taskToReminderPayload(t: RoutineTask) {
-  return {
-    id: t.id,
-    title: t.title,
-    description: t.description,
-    emoji: t.emoji,
-    reminderTime: t.reminderTime,
-    enabled: t.reminderEnabled ?? true,
-    completed: t.completed,
-  };
+export interface UnifiedReminderPayload {
+  id: string;
+  sourceType: ReminderSourceType;
+  title: string;
+  description: string;
+  emoji: string;
+  reminderTime?: string;
+  targetDate?: string;
+  frequency?: HabitFrequency;
+  enabled: boolean;
+  completed: boolean;
+}
+
+const PRIORITY_EMOJI: Record<PlannerTask['priority'], string> = {
+  alta: '🔥',
+  media: '📝',
+  baixa: '🌿',
+};
+
+/**
+ * Unifies Routine trail tasks, PlannerTasks (with date & time), HabitItems (with time & weekday frequency),
+ * and Bedtime wind-down into a single list synced to `daybb_push_reminders`, respecting category toggles.
+ */
+export function buildUnifiedReminders(params: {
+  routineTasks: RoutineTask[];
+  plannerTasks: PlannerTask[];
+  habits: HabitItem[];
+  todayKey: string;
+  bedtime?: string;
+  categories?: NotificationCategories;
+}): UnifiedReminderPayload[] {
+  const cats = params.categories ?? DEFAULT_NOTIFICATION_CATEGORIES;
+  const list: UnifiedReminderPayload[] = [];
+
+  for (const t of params.routineTasks) {
+    if (!t.reminderTime) continue;
+    list.push({
+      id: t.id,
+      sourceType: 'routine',
+      title: t.title,
+      description: t.description,
+      emoji: t.emoji,
+      reminderTime: t.reminderTime,
+      enabled: cats.routine && (t.reminderEnabled ?? true),
+      completed: t.completed,
+    });
+  }
+
+  for (const task of params.plannerTasks) {
+    if (!task.time) continue;
+    // Skip past-date tasks so we don't bloat the server reminder table
+    if (task.date < params.todayKey) continue;
+    list.push({
+      id: task.id,
+      sourceType: 'task',
+      title: task.title,
+      description: task.description || 'Lembrete da sua tarefa agendada.',
+      emoji: PRIORITY_EMOJI[task.priority] ?? '📝',
+      reminderTime: task.time,
+      targetDate: task.date,
+      enabled: cats.task && (task.reminderEnabled ?? true),
+      completed: task.completed,
+    });
+  }
+
+  for (const habit of params.habits) {
+    if (!habit.scheduledTime) continue;
+    const freqLabel =
+      habit.frequency === 'dias-uteis'
+        ? 'Dias úteis'
+        : habit.frequency === 'fds'
+        ? 'Fim de semana'
+        : 'Diário';
+    list.push({
+      id: habit.id,
+      sourceType: 'habit',
+      title: habit.title,
+      description: `Hábito ${freqLabel.toLowerCase()} · Que tal concluir agora?`,
+      emoji: habit.emoji || '✨',
+      reminderTime: habit.scheduledTime,
+      frequency: habit.frequency,
+      enabled: cats.habit && (habit.reminderEnabled ?? true),
+      completed: habit.completedDates.includes(params.todayKey),
+    });
+  }
+
+  if (params.bedtime) {
+    const bedHHMM = params.bedtime.includes(':')
+      ? params.bedtime
+      : ptBedtimeToHHMM(params.bedtime);
+    list.push({
+      id: 'daybb-bedtime',
+      sourceType: 'bedtime',
+      title: 'Hora de descansar',
+      description: 'Deixe o celular de lado para dormir mais leve e acordar bem.',
+      emoji: '🌙',
+      reminderTime: bedHHMM,
+      enabled: cats.bedtime,
+      completed: false,
+    });
+  }
+
+  return list;
 }
 
 export async function ensurePushSubscription(): Promise<{
@@ -324,13 +526,17 @@ export async function ensurePushSubscription(): Promise<{
   }
 }
 
-export async function subscribeAndSyncDevice(payload: {
-  tasks: RoutineTask[];
+export interface SyncSchedulePayload {
+  reminders: UnifiedReminderPayload[];
   sleepModeEnabled: boolean;
   bedtime: string;
   notificationsEnabled: boolean;
   forceResubscribe?: boolean;
-}): Promise<PushSyncResult> {
+}
+
+export async function subscribeAndSyncDevice(
+  payload: SyncSchedulePayload
+): Promise<PushSyncResult> {
   const compat = detectPushCompatibility();
   const subResult = await ensurePushSubscription();
   if (!subResult.subscription) {
@@ -344,10 +550,12 @@ export async function subscribeAndSyncDevice(payload: {
   try {
     const subscription = subResult.subscription;
     const creds = loadPushAuth();
+    const bearer = await getSupabaseBearerHeader();
     const res = await fetch('/api/push/subscribe', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
+        ...bearer,
         ...(creds && !payload.forceResubscribe
           ? { 'x-daybb-device-token': creds.deviceToken }
           : {}),
@@ -359,7 +567,7 @@ export async function subscribeAndSyncDevice(payload: {
         notificationsEnabled: payload.notificationsEnabled,
         sleepModeEnabled: payload.sleepModeEnabled,
         bedtime: payload.bedtime,
-        reminders: payload.tasks.map(taskToReminderPayload),
+        reminders: payload.reminders,
       }),
     });
 
@@ -376,6 +584,7 @@ export async function subscribeAndSyncDevice(payload: {
       ok?: boolean;
       subscriptionId?: string;
       deviceToken?: string;
+      linkedToAccount?: boolean;
     };
     if (data.subscriptionId && data.deviceToken) {
       savePushAuth({
@@ -388,6 +597,7 @@ export async function subscribeAndSyncDevice(payload: {
     return {
       ok: true,
       code: 'synced',
+      linkedToAccount: data.linkedToAccount,
       reminders: list?.reminders,
       lastPushAt: list?.lastPushAt,
       lastError: list?.lastError,
@@ -401,16 +611,15 @@ export async function subscribeAndSyncDevice(payload: {
   }
 }
 
-export async function syncScheduleWithServer(payload: {
-  tasks: RoutineTask[];
-  sleepModeEnabled: boolean;
-  bedtime: string;
-  notificationsEnabled: boolean;
-}): Promise<PushSyncResult> {
+export async function syncScheduleWithServer(
+  payload: SyncSchedulePayload
+): Promise<PushSyncResult> {
   const creds = loadPushAuth();
   if (!creds) {
     return subscribeAndSyncDevice(payload);
   }
+  // Ensure IndexedDB always mirrors active credentials for Service Worker background actions
+  void mirrorAuthToIndexedDb(creds);
 
   const compat = detectPushCompatibility();
   const subResult = await ensurePushSubscription();
@@ -425,7 +634,7 @@ export async function syncScheduleWithServer(payload: {
   try {
     const res = await fetch('/api/push/sync', {
       method: 'POST',
-      headers: authHeaders(),
+      headers: await authHeaders(),
       body: JSON.stringify({
         subscription: subResult.subscription.toJSON(),
         platform: compat.platform,
@@ -433,12 +642,11 @@ export async function syncScheduleWithServer(payload: {
         notificationsEnabled: payload.notificationsEnabled,
         sleepModeEnabled: payload.sleepModeEnabled,
         bedtime: payload.bedtime,
-        reminders: payload.tasks.map(taskToReminderPayload),
+        reminders: payload.reminders,
       }),
     });
 
     if (res.status === 401) {
-      // Token stale or server store reset — re-register device cleanly
       clearPushAuth();
       return subscribeAndSyncDevice({ ...payload, forceResubscribe: true });
     }
@@ -455,6 +663,7 @@ export async function syncScheduleWithServer(payload: {
     const data = (await res.json()) as {
       subscriptionId?: string;
       deviceToken?: string;
+      linkedToAccount?: boolean;
       reminders?: ServerReminder[];
       lastPushAt?: string | null;
       lastError?: string | null;
@@ -469,6 +678,7 @@ export async function syncScheduleWithServer(payload: {
     return {
       ok: true,
       code: 'synced',
+      linkedToAccount: data.linkedToAccount,
       reminders: data.reminders,
       lastPushAt: data.lastPushAt,
       lastError: data.lastError,
@@ -492,7 +702,7 @@ export async function fetchServerReminders(): Promise<{
   try {
     const res = await fetch('/api/push/reminders', {
       method: 'GET',
-      headers: authHeaders(),
+      headers: await authHeaders(),
     });
     if (!res.ok) return null;
     const data = (await res.json()) as {
@@ -513,10 +723,13 @@ export async function fetchServerReminders(): Promise<{
 export async function updateServerReminder(
   id: string,
   patch: {
+    sourceType?: ReminderSourceType;
     title?: string;
     description?: string;
     emoji?: string;
     reminderTime?: string | null;
+    targetDate?: string | null;
+    frequency?: HabitFrequency | null;
     enabled?: boolean;
     completed?: boolean;
     clearSnooze?: boolean;
@@ -526,7 +739,7 @@ export async function updateServerReminder(
   try {
     const res = await fetch(`/api/push/reminders/${encodeURIComponent(id)}`, {
       method: 'PATCH',
-      headers: authHeaders(),
+      headers: await authHeaders(),
       body: JSON.stringify(patch),
     });
     return res.ok;
@@ -545,7 +758,7 @@ export async function snoozeServerReminder(
   try {
     const res = await fetch(`/api/push/reminders/${encodeURIComponent(id)}/snooze`, {
       method: 'POST',
-      headers: authHeaders(),
+      headers: await authHeaders(),
       body: JSON.stringify({ minutes }),
     });
     const data = (await res.json().catch(() => ({}))) as {
@@ -565,7 +778,7 @@ export async function deleteServerReminder(id: string): Promise<boolean> {
   try {
     const res = await fetch(`/api/push/reminders/${encodeURIComponent(id)}`, {
       method: 'DELETE',
-      headers: authHeaders(),
+      headers: await authHeaders(),
     });
     return res.ok;
   } catch {
@@ -577,6 +790,7 @@ export async function sendServerTestPush(opts?: {
   title?: string;
   body?: string;
   taskId?: string;
+  sourceType?: ReminderSourceType;
   emoji?: string;
 }): Promise<{ ok: boolean; error?: string; statusCode?: number }> {
   const subResult = await ensurePushSubscription();
@@ -590,12 +804,13 @@ export async function sendServerTestPush(opts?: {
   try {
     const res = await fetch('/api/push/test', {
       method: 'POST',
-      headers: authHeaders(),
+      headers: await authHeaders(),
       body: JSON.stringify({
         subscription: subResult.subscription.toJSON(),
         title: opts?.title,
         body: opts?.body,
         taskId: opts?.taskId,
+        sourceType: opts?.sourceType ?? 'routine',
         emoji: opts?.emoji,
       }),
     });
@@ -629,7 +844,7 @@ export async function unsubscribePush(): Promise<void> {
     if (loadPushAuth()) {
       await fetch('/api/push/unsubscribe', {
         method: 'POST',
-        headers: authHeaders(),
+        headers: await authHeaders(),
         body: JSON.stringify({}),
       }).catch(() => {});
     }

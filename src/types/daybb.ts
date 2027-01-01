@@ -8,6 +8,15 @@ export type TaskPriority = 'alta' | 'media' | 'baixa';
 
 export type HabitFrequency = 'diario' | 'dias-uteis' | 'fds';
 
+export type ReminderSourceType = 'routine' | 'task' | 'habit' | 'bedtime';
+
+export interface NotificationCategories {
+  routine: boolean;
+  task: boolean;
+  habit: boolean;
+  bedtime: boolean;
+}
+
 export interface PlannerTask {
   id: string;
   title: string;
@@ -18,6 +27,7 @@ export interface PlannerTask {
   completed: boolean;
   completedAt?: string; // ISO string
   createdAt: string; // ISO string
+  reminderEnabled?: boolean; // defaults to true when time is set
 }
 
 export interface HabitItem {
@@ -28,6 +38,7 @@ export interface HabitItem {
   scheduledTime?: string; // HH:MM
   completedDates: string[]; // YYYY-MM-DD[]
   createdAt: string; // ISO string
+  reminderEnabled?: boolean; // defaults to true when scheduledTime is set
 }
 
 export interface DailyGoals {
@@ -126,6 +137,7 @@ export interface UserPreferences {
   dailyPhoneEstimate: string;
   notificationsEnabled: boolean;
   notificationSoundEnabled?: boolean;
+  notificationCategories?: NotificationCategories;
   dailyGoalMinutes: number;
   sleepModeEnabled: boolean;
   bedtime: string;
